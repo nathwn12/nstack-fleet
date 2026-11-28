@@ -26,11 +26,6 @@ jobs:
         with:
           repository: nathwn12/nstack-fleet
           path: .fleet
-          sparse-checkout: |
-            bin
-            policy
-            baseline.json
-
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
