@@ -360,10 +360,15 @@ async function main() {
   // A gate run describes the tree it read, not the commit. A worker can lint the
   // working copy and commit a different file; only this flag makes that visible.
   const dirty = {};
+  const behindBy = {};
   if (!opts.staged) {
     for (const repo of repos) {
       const st = await run('git', ['status', '--porcelain'], { cwd: repo });
       dirty[repoKey(repo)] = Boolean((st.out || '').trim());
+      // A checkout that has not pulled is clean by the test above but describes an
+      // older main, so the two states must not share one word.
+      const behind = await run('git', ['rev-list', '--count', 'HEAD..@{u}'], { cwd: repo });
+      behindBy[repoKey(repo)] = behind.ok ? Number((behind.out || '0').trim()) : 0;
     }
   }
 
@@ -374,6 +379,7 @@ async function main() {
         repo: repoKey(repo),
         ok: !mine.some((r) => r.fresh && r.fresh.length),
         dirty: dirty[repoKey(repo)] || false,
+        behindBy: behindBy[repoKey(repo)] || 0,
         checks: mine.map((r) => ({
           name: r.name, ok: r.ok === true, newFindings: r.fresh ? r.fresh.length : 0, skipped: Boolean(r.skipped), ms: r.ms,
           reason: r.reason,
@@ -408,6 +414,8 @@ async function main() {
 
   console.log('checkup: ' + (results.length - skipped.length) + ' checks, ' + repos.length + ' repos, ' + totalMs + 'ms, ' + freshCount + ' new, ' + knownCount + ' known, ' + skipped.length + ' skipped');
   if (skipped.length) console.log('checkup: install to enable -> ' + [...new Set(skipped.map((s) => s.name))].join(', '));
+  const behindNames = Object.entries(behindBy).filter(([, v]) => v > 0).map(([k, v]) => k + ' (' + v + ' behind)');
+  if (behindNames.length) console.log('checkup: ' + behindNames.length + ' repo(s) have not pulled, so this run describes an older main: ' + behindNames.join(', '));
   const dirtyNames = Object.entries(dirty).filter(([, v]) => v).map(([k]) => k);
   if (dirtyNames.length) {
     console.log('checkup: ' + dirtyNames.length + ' repo(s) have uncommitted changes, so this run describes the tree, not the commit: ' + dirtyNames.join(', '));
