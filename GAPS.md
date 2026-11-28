@@ -76,3 +76,16 @@ loses its exclusions, so the same tree passes in place and fails in a copy.
 `wt-oc-lint` — typos failed on fixture data the real repo excludes, and passed
 once the same tree was checked out at a path ending in `oc-collections`.
 **Status:** open. Reading the remote URL or a marker file would survive a rename.
+
+## 7. A conflict-resolving rebase silently reverts what main added
+
+Replaying an old lint commit onto a moved `main` with `-X theirs` keeps the
+replaying side on every conflicting hunk. Dependency bumps merged in the
+meantime lose silently, and nothing downstream notices: a pinned SHA looks
+exactly as valid whether it is the new version or the old one.
+
+**Exposed by:** puppet `81ccf0c`, where three `uses:` pins in
+`.github/workflows/docs-report.yml` reverted to their pre-dependabot commits.
+Found by comparing every `uses:` line across the rebase base and the tip.
+**Status:** open. The cheap detector is that line-by-line `uses:` comparison;
+it belongs in the release check rather than in someone's attention.
