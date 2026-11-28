@@ -7,6 +7,10 @@ on:
         description: Fail on any finding, not only new ones
         type: boolean
         default: false
+      record:
+        description: Record this runner's findings as the ci baseline
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,6 +33,7 @@ jobs:
           sparse-checkout: |
             bin
             policy
+            baseline.json
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -50,6 +55,12 @@ jobs:
 
       - name: Install node checkers
         run: npm install --global --silent markdownlint-cli2 oxlint publint @biomejs/biome
+
+      - name: Record the ci baseline
+        if: inputs.record
+        run: |
+          node .fleet/bin/checkup.mjs . --baseline
+          cat .fleet/baseline.json
 
       - name: Run checkup
         run: node .fleet/bin/checkup.mjs . --json

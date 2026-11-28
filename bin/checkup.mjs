@@ -21,7 +21,10 @@ import { createHash } from 'node:crypto';
 const HERE = import.meta.dirname;
 const POLICY = join(HERE, '..', 'policy');
 // Lives beside the policy so CI gets the same baseline the machine has.
+// Known debt is environment-specific: a runner without node_modules reports a
+// different set than this machine, so each environment keeps its own map.
 const BASELINE = join(HERE, '..', 'baseline.json');
+const ENV = process.env.CI ? 'ci' : 'local';
 
 const ROOTS = [
   'Q:/PROJECTS/GAMING/public',
@@ -116,7 +119,12 @@ function summarize(out) {
 }
 
 function readBaseline() {
-  try { return JSON.parse(readFileSync(BASELINE, 'utf8')); } catch { return {}; }
+  try {
+    const raw = JSON.parse(readFileSync(BASELINE, 'utf8'));
+    return raw[ENV] || (raw[ENV] === undefined ? raw : {});
+  } catch {
+    return {};
+  }
 }
 
 function has(repo, file) { return existsSync(join(repo, file)); }
@@ -266,12 +274,15 @@ async function main() {
   const knownCount = failures.reduce((n, r) => n + ((r.fps ? r.fps.length : 0) - (r.fresh ? r.fresh.length : 0)), 0);
 
   if (opts.writeBaseline) {
+    let current = {};
+    try { current = JSON.parse(readFileSync(BASELINE, 'utf8')); } catch { current = {}; }
+    if (!current.local && !current.ci) current = {};
     const next = {};
     for (const repo of repos) next[basename(repo)] = [...new Set(failures.filter((r) => r.repo === repo).flatMap((r) => r.fps))];
+    current[ENV] = next;
     mkdirSync(dirname(BASELINE), { recursive: true });
-    writeFileSync(BASELINE, JSON.stringify(next, null, 2) + '\n');
-    console.log('checkup: baseline recorded for ' + repos.length + ' repos, ' + failures.length + ' known findings');
-    return 0;
+    writeFileSync(BASELINE, JSON.stringify(current, null, 2) + '\n');
+    console.log('checkup: ' + ENV + ' baseline recorded for ' + repos.length + ' repos, ' + failures.length + ' findings');
   }
 
   if (opts.json) {
