@@ -216,7 +216,9 @@ function checkerList(repo) {
     add('ruff-format', () => run('ruff', ['format', '--config', join(POLICY, 'ruff.toml'), '--check', '.'], { cwd: repo }), true);
   }
   if (d.workflows.length) {
-    add('actionlint', () => run('actionlint', d.workflows, { cwd: repo }));
+    // -shellcheck= keeps the finding set identical on Windows and on a runner,
+    // where shellcheck is preinstalled and would invent findings the machine never sees.
+    add('actionlint', () => run('actionlint', ['-shellcheck=', ...d.workflows], { cwd: repo }));
     add('zizmor', () => run('zizmor', ['--config', join(POLICY, 'zizmor.yml'), '--offline', '.github/workflows'], { cwd: repo, timeout: 60000 }));
   }
   return list;
