@@ -38,10 +38,10 @@ jobs:
       - name: Install native checkers
         uses: taiki-e/install-action@v2
         with:
-          tool: typos,actionlint,zizmor
+          tool: typos,actionlint
 
       - name: Install Python checker
-        run: pip install --quiet ruff
+        run: pip install --quiet ruff zizmor
 
       - name: Install node checkers
         run: npm install --global --silent markdownlint-cli2 oxlint publint @biomejs/biome
