@@ -65,3 +65,14 @@ from a machine without hooks is unguarded.
 
 **Exposed by:** `oc-bridge`, where branch protection was refused outright.
 **Status:** structural. Recording it here so no run reports those repos as gated.
+
+## 6. Per-repo exclusions key off the directory name
+
+`policy/excludes.json` is keyed by repository name, and the key is the last path
+segment. A worktree, clone or clean-room copy under a different name silently
+loses its exclusions, so the same tree passes in place and fails in a copy.
+
+**Exposed by:** verifying oc-collections' lint commit in a worktree named
+`wt-oc-lint` — typos failed on fixture data the real repo excludes, and passed
+once the same tree was checked out at a path ending in `oc-collections`.
+**Status:** open. Reading the remote URL or a marker file would survive a rename.
