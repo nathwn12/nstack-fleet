@@ -82,16 +82,23 @@ and prints the repro line for a truncated check. `node bin/checkup.mjs . --here
 
 ## One version source
 
-`policy/tools.json` holds every pin. `.github/workflows/checkup.yml` and
-`.github/workflows/self.yml` export its values as env vars for the install
-steps; `bin/tools-doctor.mjs` reads the same file and prints `ok`, `SKEW` or
-`MISSING` per tool. `node bin/tools-doctor.mjs` exits 0 by default and
-`node bin/tools-doctor.mjs --strict` exits 1 when any tool is not `ok`.
+`policy/tools.json` holds every pin and, beside it, a `minimums` map: a
+local tool below its minimum is `SKEW` even when it matches its pin, and its
+line carries `min=<value>`. A minimum that cannot be ordered (`^1.2`, `1.2.x`,
+a prerelease) is shown as `min=<value> (not orderable, ignored)` and adds
+`reason: "minimum not orderable"` in `--json` (appended to a pin reason if
+there is one); the state then follows the pin comparison alone, so a broken
+entry in our own policy stays visible. `.github/workflows/checkup.yml` and
+`.github/workflows/self.yml` export the pins as env vars for the install steps;
+`bin/tools-doctor.mjs` reads the same file and prints `ok`, `SKEW` or `MISSING`
+per tool. `node bin/tools-doctor.mjs` exits 0 even with drift; `--strict` is the
+only flag that exits non-zero (1), and an unreadable policy exits 2.
 
 Pins in the file: node 22, typos 1.52.2, actionlint 1.7.12, ruff 0.17.6,
 zizmor 1.33.1, shellcheck 0.11.0; npm tools markdownlint-cli2 0.24.2, oxlint
-1.95.0, biome 2.6.9, publint 0.3.25. On this machine `node local=26.13.1
-pinned=22 SKEW`; every other tool reports `ok`.
+1.95.0, biome 2.6.9, publint 0.3.25. On this machine
+`node local=26.13.1 pinned=22 min=20 SKEW` — above its minimum, off its pin;
+every other tool reports `ok`.
 
 ## Releases
 
