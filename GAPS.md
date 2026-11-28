@@ -4,88 +4,161 @@ Weak points found by using this gate, in the order they cost something. Every
 entry names the run that exposed it. Add an entry the moment a real run
 disagrees with the gate; delete it when a check proves the gap is closed.
 
-## 1. The gate has no tests of its own
+## 1. The gate had no tests of its own
 
-Every defect so far - the `basename('.')` baseline key, the sparse-checkout that
-dropped `baseline.json`, the actionlint/shellcheck divergence - was found by
-production going red, not by a test. Nothing asserts that `checkup` reports what
-it claims on a known input.
+Every defect so far — the `basename('.')` baseline key, the sparse-checkout that
+dropped `baseline.json`, the actionlint/shellcheck divergence — was found by
+production going red, not by a test. Nothing asserted that `checkup` reported
+what it claimed on a known input.
 
-**Would have caught:** all three above, on the first commit.
-**Status:** partly closed. `test/run.mjs` now covers ten cases, including the
-baseline key, the unmanaged repo and the staged binary. The workflow file itself
-still has no test, and the two defects it produced were found only by dispatching
-it: `npm ci --prefix .github/ci` pointed at the caller instead of the `.fleet`
-checkout, and `taiki-e/install-action` does not interpolate `${VAR}` in its
-`tool:` input, so it failed with "semver operators are not supported".
+**Exposed by:** each of those three red runs.
+**Status:** closed. `node test/run.mjs` runs 22 cases: five commit-lint cases,
+seven checkup cases, and every `test/*.test.mjs` file it discovers (ten files
+today, including a 100-finding fixture). `.github/workflows/self.yml` runs the
+suite, runs the gate on this repository, and has a `workflow_dispatch`-only
+caller smoke that invokes the published `checkup.yml@main`. The two workflow
+defects below were found by dispatching that path: `npm ci --prefix .github/ci`
+pointed at the caller instead of the `.fleet` checkout, and
+`taiki-e/install-action` does not interpolate `${VAR}` in `tool:` (it failed
+with "semver operators are not supported"). Both are fixed in `checkup.yml`;
+the dispatch smoke is what exercises the published path.
 
 ## 2. The baseline answers a different question than CI asks
 
-A baseline is recorded by `checkup --here`, which lints the current tree and the
-head commit. CI lints every commit in `origin/main..HEAD`. So a repo can record a
-clean baseline and still open red on a pull request that carries older history.
+A baseline is recorded from whatever tree is checked out, while CI checks the
+commit range on the pull request. A repo can record a clean baseline and still
+open red on a pull request that carries older history.
 
 **Exposed by:** puppet #66, red on `commit` for the synthetic `Merge <sha> into
 <sha>` ref, while the same commit passed locally.
-**Status:** partially closed - `commit-lint` now accepts the synthetic merge ref.
-The semantic mismatch remains.
+**Status:** still open, narrower. `bin/checks/commit.mjs` now derives
+`origin/main..HEAD` when the branch is ahead (else `HEAD~1..HEAD`, else
+`-1`), so a local run and CI with `fetch-depth: 0` lint the same range when
+their refs agree. What remains: `--baseline` records check names only, and a
+clean tip records no `commit` entry at all, so a PR whose
+`origin/main..HEAD` contains an older bad commit can still fail. CI runs
+`node .fleet/bin/checkup.mjs . --json --portable`, never `--baseline`.
 
 ## 3. A baseline records check names, not findings
 
-`baseline.json` says "this repo already fails `typos`", never how many or which.
-So fixing three of four findings looks identical to fixing none, and no run can
-report remaining debt per repo.
+`baseline.json` says "this repo already fails `typos`", never how many or
+which. Fixing three of four findings looks identical to fixing none.
 
-**Exposed by:** the 380-finding sweep, which can count known failures but cannot
-point at one.
-**Status:** open. A stable per-finding fingerprint (path + rule + normalized
-message) would fix it, but earlier attempts were unstable across tool versions -
-that instability is the thing to solve first.
-
-**Cost, measured:** on 2026-11-28 the `known` count for gladius fell 14 to 5 and
-was attributed to the version pinning. It was not: commit `dacfca1` cleared the
-markdown, actionlint and zizmor findings in that window. A count that moves has
-no cause until the commits and the tools are separated.
+**Exposed by:** the 380-finding sweep, which could count known failures but
+could not point at one.
+**Status:** open. `--baseline` writes an array of check names per repo key.
+`known = knownChecks.has(name)` makes every finding of a known check
+non-fresh whatever its count, so the run cannot fail on a change in that count.
+A fingerprint function exists in `bin/checkup.mjs` but is used only for fresh
+checks and the JSON `known` tally, never in `baseline.json`. Above 60
+findings it collapses to one `name:count:N` entry.
+**Cost, measured:** on 2026-11-28 the `known` count for gladius fell 14 to 5
+and was attributed to version pinning; commit `dacfca1` had cleared the
+markdown, actionlint and zizmor findings in that window. Because the baseline
+stores names and a large check stores one count fingerprint, a check with one
+known finding and a repository-wide count is indistinguishable from 80 known
+findings.
 
 ## 4. Tool versions drifted between the runner and the machine
 
 CI installed whatever was newest; the workstation had pinned versions. A runner
 image update could invent a finding nobody's code caused.
 
-**Exposed by:** the actionlint/shellcheck divergence (`hand`), where Linux found
-shellcheck issues Windows could not see.
-**Status:** closed - `checkup.yml` pins every tool by version and installs node
-tools from `.github/ci/package-lock.json`; `actionlint` runs with `-shellcheck=`.
+**Exposed by:** the actionlint/shellcheck divergence (`hand`), where Linux
+found shellcheck issues Windows could not see.
+**Status:** closed. `policy/tools.json` is the one pin source: both
+`.github/workflows/checkup.yml` and `.github/workflows/self.yml` export its
+values as env vars, and `bin/tools-doctor.mjs` reads the same file to print
+`ok`/`SKEW`/`MISSING` per tool, exiting 1 under `--strict`. `actionlint` no
+longer passes `-shellcheck=`; shellcheck is pinned to 0.11.0 in both workflows.
+**Live skew:** `node bin/tools-doctor.mjs` reports `node local=26.13.1
+pinned=22 SKEW`; every other tool is `ok`, so `--strict` exits 1 on this
+machine today.
 
 ## 5. Enforcement depends on the hosting plan
 
 Private repositories on GitHub Free cannot require a status check ("Upgrade to
-GitHub Pro"). There the local hook is the only gate, and a push straight to `main`
-from a machine without hooks is unguarded.
+GitHub Pro"). There the local hook is the only gate, and a push straight to
+`main` from a machine without hooks is unguarded.
 
 **Exposed by:** `oc-bridge`, where branch protection was refused outright.
-**Status:** structural. Recording it here so no run reports those repos as gated.
+**Status:** structural. Recording it here so no run reports those repos as
+gated.
 
 ## 6. Per-repo exclusions key off the directory name
 
-`policy/excludes.json` is keyed by repository name, and the key is the last path
-segment. A worktree, clone or clean-room copy under a different name silently
-loses its exclusions, so the same tree passes in place and fails in a copy.
+A worktree, clone or clean-room copy under a different name used to lose its
+exclusions, so the same tree passed in place and failed in a copy.
 
 **Exposed by:** verifying oc-collections' lint commit in a worktree named
 `wt-oc-lint` — typos failed on fixture data the real repo excludes, and passed
 once the same tree was checked out at a path ending in `oc-collections`.
-**Status:** open. Reading the remote URL or a marker file would survive a rename.
+**Status:** closed. `resolveKey()` in `bin/checkup.mjs` builds candidates from
+the `origin` identity (`git remote get-url origin`), then a `.fleet.json`
+`name` marker, then the basename, and takes the first candidate already in
+`policy/excludes.json` or `baseline.json`. `--json` reports `repoKeySource`
+as `identity`, `marker` or `basename`; a repo with no remote is named in the
+output as `no remote: keyed as <basename>`.
 
 ## 7. A conflict-resolving rebase silently reverts what main added
 
 Replaying an old lint commit onto a moved `main` with `-X theirs` keeps the
 replaying side on every conflicting hunk. Dependency bumps merged in the
-meantime lose silently, and nothing downstream notices: a pinned SHA looks
-exactly as valid whether it is the new version or the old one.
+meantime lose silently: a pinned SHA looks as valid whether it is the new or the
+old one.
 
 **Exposed by:** puppet `81ccf0c`, where three `uses:` pins in
 `.github/workflows/docs-report.yml` reverted to their pre-dependabot commits.
 Found by comparing every `uses:` line across the rebase base and the tip.
-**Status:** open. The cheap detector is that line-by-line `uses:` comparison;
-it belongs in the release check rather than in someone's attention.
+**Status:** closed. `bin/release-audit.mjs` reads tracked
+`.github/workflows/*`, flags any `uses:` ref that is not a 40-char SHA
+(reusable `nathwn12/<repo>/.github/workflows/...@main` calls exempt), then
+compares each pin with the same action under `--base` (default
+`origin/main`). A pin that differs is an `error` unless
+`git log <base>..HEAD` contains the action name, which records an intentional
+bump as a `note`; otherwise the error names the file, action and both short
+refs.
+
+## 8. Truncated output hid the finding count
+
+`zizmor` reported 80 findings on a workflow tree while the gate surfaced one
+line, so a worker reading `--json` could not see how much was behind the
+preview.
+
+**Exposed by:** comparing a red `checkup --json` report with the tool's own
+output on 2026-11-29.
+**Status:** fixed. Every failing check now reports `count` (the true number of
+finding lines), `truncated` (more than 30 output lines) and `cmd` (the exact
+command with an absolute executable and quoted arguments). The preview ends
+with `... N more (run: <cmd>)`, and text mode prints the repro line for a
+truncated check. `test/checkup-report.test.mjs` builds a 100-finding fixture
+and asserts `count === 100`, `truncated === true`, the exact marker and an
+absolute `cmd`.
+
+## 9. The installed path is a junction into the working tree
+
+`~/.config/opencode/fleet` is a junction to
+`Q:/PROJECTS/PERSONAL/private/nstack-fleet`, so every session on the machine
+runs the same mutable checkout: a half-applied refactor breaks the gate for all
+of them at once, including sessions that did not ask for the change.
+
+**Exposed by:** three sessions hit a broken gate on 2026-11-29 while a refactor
+was mid-apply.
+**Status:** structural. No code change removes a shared writable path. The
+mitigation is to pin the installed checkout to a sha and move it only as one
+atomic step. `Get-Item ~/.config/opencode/fleet | Select LinkType,Target`
+prints the current target.
+
+## 10. A new check crashed the whole run on a missing ctx field
+
+One check read a field the registry had not yet added to `ctx`; the thrown
+TypeError aborted the entire fleet run, so unrelated repositories never got a
+verdict.
+
+**Exposed by:** adding a check during the 2026-11-29 refactor while the registry
+was still changing.
+**Status:** fixed. Checks return `{ok, out}`; the byte-level modules
+(`blob`, `ignore`, `powershell`, `secrets`, `text`) coerce a missing
+`ctx` to a built-in process runner and wrap `check()` in a catch that returns
+`{ok: true, out: 'check error: ...'}` with the reason visible. `text` and
+`powershell` fall back to `git ls-files -z` when `ctx.tracked` is absent.

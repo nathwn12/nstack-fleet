@@ -19,6 +19,9 @@
     // A checker whose fix corrupts links costs more than the capitalisation it catches.
     "MD044": false
   },
+  // Generated reports are gitignored; globby applies .gitignore when this is on,
+  // so files like .nstack/reports/ never enter a gate they were not meant to enter.
+  "gitignore": true,
   "globs": ["**/*.md"],
   "ignores": ["**/node_modules/**", "**/CHANGELOG.md", "**/dist/**", "**/target/**", "**/.github/**", "**/third_party/**", "**/vendor/**"]
 }

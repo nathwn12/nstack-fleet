@@ -106,3 +106,9 @@ Ges = "Ges"   # a function-pointer type alias in the Windows UIA bindings
 Hel = "Hel"   # a selector fixture split as Hel<span>lo</span>
 ded = "ded"   # a git hash fragment
 loca = "loca"   # a paired context id alongside locb
+sur = "sur"       # $sur is a variable in docs/history/checks-before-free-routing.yaml:283 (verbatim archive)
+
+# typos matches words case-insensitively by design, so the entry above would also
+# excuse "Sur"; identifiers are case-sensitive, so pin that spelling back to a typo.
+[default.extend-identifiers]
+Sur = "Sure"

@@ -1,14 +1,5 @@
 {
   "$comment": "Paths a checker must skip for one repository, keyed by repo name. Keep the reason next to the entry.",
-  "graymatter": {
-    "reason": "A Porter stemmer's suffix table and a Spanish benchmark corpus are data, not prose",
-    "paths": [
-      "pkg/memory",
-      "benchmarks",
-      "cmd/graymatter",
-      "docs/validation"
-    ]
-  },
   "nomoborder": {
     "reason": "PyInstaller's data-file field in a build spec",
     "paths": [

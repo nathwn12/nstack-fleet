@@ -1,45 +1,125 @@
 # nstack-fleet
 
-One policy, every repository. The checkers that stop a human from re-reading
-machine output: commit messages, docs, code, workflows, releases.
+One policy, every repository. `bin/checkup.mjs` loads every `bin/checks/*.mjs`
+module, runs the ones whose detector matches the repository, and reports what a
+human would otherwise re-read by hand. `release-audit` is a separate command,
+not a checkup check.
 
 ## What runs
 
-| Checker | Scope | Fails on |
+Default runs are fast-only. `--slow` adds `go vet ./...` and `cargo clippy
+--all-targets --quiet -- -D warnings`; both are advisory text and never fail a
+run. No check module is slow-tier.
+
+**Commits and prose**
+
+| Check | Command | Fails on |
 | --- | --- | --- |
-| `commit-lint` | commit messages | non-conventional header, narration, vague subject, over-long header |
-| `typos` | docs and code | misspellings, with code identifiers exempt |
-| `markdownlint-cli2` | markdown | heading structure, fences, tables, bare urls |
-| `oxlint` | JS/TS | correctness and suspicious patterns |
-| `tsgo` | TS | type errors, at native speed |
-| `ruff` | Python | lint and format drift |
-| `actionlint` | workflows | syntax, expressions, unknown runner labels |
-| `zizmor` | workflows | injection, dangerous triggers, over-broad permissions |
-| `release-audit` | releases | version drift across manifest, lockfile, changelog, tag, registry |
+| `commit` | `bin/commit-lint.mjs --range <range>`, where range is `origin/main..HEAD` when ahead, else `HEAD~1..HEAD`, else `-1` | non-conventional, narrated, vague or over-long subject in that range |
+| `typos` | `typos --config policy/typos.toml .` | misspellings; submodules and paths in `policy/excludes.json` are excluded |
+| `markdown` | `markdownlint-cli2 --config policy/markdownlint-cli2.jsonc` | heading, fence, table and bare-URL violations in markdown |
+
+**Code**
+
+| Check | Command | Fails on |
+| --- | --- | --- |
+| `oxlint` | `oxlint -c policy/oxlint.json .` (JS/TS repos) | correctness and suspicious patterns; skipped by `--portable` |
+| `types` | `tsgo --noEmit -p tsconfig.json` (TS repos) | type errors; skipped by `--portable` |
+| `ruff` | `ruff check --config policy/ruff.toml .` (Python repos) | lint errors |
+| `ruff-format` | `ruff format --config policy/ruff.toml --check .` (Python repos) | format drift only — advisory, skipped by `--portable` |
+| `go` | `gofmt -l` on committed blobs, grouped by the shallowest tracked `go.mod` | unformatted committed `.go` files |
+| `rust` | `cargo fmt --all --check` on committed blobs, grouped by tracked `Cargo.toml` | unformatted committed `.rs` files |
+| `powershell` | one `pwsh` parse pass plus `Invoke-ScriptAnalyzer -Severity Error -Settings policy/PSScriptAnalyzerSettings.psd1` over tracked `.ps1`, `.psm1`, `.psd1` | parse errors and Error-severity analyzer findings |
+
+**Workflows and repository bytes**
+
+| Check | Command | Fails on |
+| --- | --- | --- |
+| `actionlint` | `actionlint <tracked workflow files>` | workflow syntax, expressions, unknown runner labels; shellcheck enabled, pinned to 0.11.0, no `-shellcheck=` |
+| `zizmor` | `zizmor --config policy/zizmor.yml --offline .github/workflows` | injection, dangerous triggers, over-broad permissions |
+| `secrets` | `gitleaks detect --no-git --source <repo> --config policy/gitleaks.toml --redact` | detected secrets; output is path, line and rule id only; skipped by `--portable` |
+| `text` | byte scan of tracked text files up to 2 MB | UTF-16 BOM, UTF-8 BOM outside PowerShell files, NUL, mixed line endings, mojibake, literal `\n`, `\r` or `\t` in markdown prose |
+| `blob` | `git ls-tree -r -l HEAD`, LFS paths excluded | tracked blob over 20 MB; 2-20 MB is an advisory note |
+| `ignore` | `git ls-files -i -c --exclude-standard` | tracked files the repository's own ignore rules would exclude |
 
 ## Local use
 
 ```sh
-node bin/checkup.mjs                # every repo under the work roots
-node bin/checkup.mjs --here         # the repo you are in
-node bin/checkup.mjs --staged       # only what is staged, for a hook
-node bin/checkup.mjs --baseline     # record today's findings as known debt
-node bin/release-audit.mjs <repo>   # is this repo coherent to release?
+node bin/checkup.mjs                         # every discovered repo
+node bin/checkup.mjs <path> [<path> ...]     # named repos; paths are positional
+node bin/checkup.mjs . --here                # current git work tree
+node bin/checkup.mjs --staged                # pre-commit: staged, non-binary files
+node bin/checkup.mjs --only typos,markdown   # restrict the checker set
+node bin/checkup.mjs --slow                  # add go vet and cargo clippy
+node bin/checkup.mjs --portable              # skip non-portable checks
+node bin/checkup.mjs --json                  # machine-readable report
+node bin/checkup.mjs --baseline              # record current failing check names
+node bin/checkup.mjs --quiet                 # omit the per-repo table
 ```
 
-## How the gate stays honest
+`--clean` exits 1 when a run describes a dirty tree, `--fix` applies safe
+autofixes first, `--changed` limits discovery to repos with uncommitted changes,
+and `--new-only` prints each fresh fingerprint. Paths are positional arguments;
+there is no `--paths` flag. The script has no `--help` handler: `--help` falls
+through to a normal run.
 
-`--baseline` records each existing finding by fingerprint, so installing a strict
-checker on a repository with history does not block work. The gate then fails on
-any finding that is not already known: every new defect is caught, and no old debt
-blocks a commit.
+## What a red run tells you
 
-## CI
+`--json` exits 1 only when `fresh` is above zero. Per check:
 
-Call the reusable workflow from any repository:
+- `count` is the true finding count even when `out` is only a preview.
+- `truncated` is true above 30 output lines; the preview ends with
+  `... N more (run: <cmd>)`.
+- `cmd` is the exact reproducing command, with an absolute executable and
+  quoted arguments.
+- `newFindings` are findings outside the baseline. `known` is the run total for
+  findings whose check name is in `baseline.json`; `fresh` is the total of new
+  ones. Only `fresh` affects the exit code.
 
-```yaml
-jobs:
-  checkup:
-    uses: nathwn12/nstack-fleet/.github/workflows/checkup.yml@main
-```
+Text mode labels a repo `FAIL` for fresh findings and `debt` for known ones
+and prints the repro line for a truncated check. `node bin/checkup.mjs . --here
+--json` produces this report for this repository.
+
+## One version source
+
+`policy/tools.json` holds every pin. `.github/workflows/checkup.yml` and
+`.github/workflows/self.yml` export its values as env vars for the install
+steps; `bin/tools-doctor.mjs` reads the same file and prints `ok`, `SKEW` or
+`MISSING` per tool. `node bin/tools-doctor.mjs` exits 0 by default and
+`node bin/tools-doctor.mjs --strict` exits 1 when any tool is not `ok`.
+
+Pins in the file: node 22, typos 1.52.2, actionlint 1.7.12, ruff 0.17.6,
+zizmor 1.33.1, shellcheck 0.11.0; npm tools markdownlint-cli2 0.24.2, oxlint
+1.95.0, biome 2.6.9, publint 0.3.25. On this machine `node local=26.13.1
+pinned=22 SKEW`; every other tool reports `ok`.
+
+## Releases
+
+`node bin/release-audit.mjs [repo] [--json] [--offline] [--base <ref>]`
+compares the version in `package.json` or `Cargo.toml` with the other manifest,
+`src-tauri/tauri.conf.json`, the root of `package-lock.json`, a `CHANGELOG.md`
+entry, a `v<version>` tag at HEAD and the npm registry. Drift, a published
+version and `publint --strict` output are errors (exit 1); a missing or stale
+tag is a warning and a newer npm latest is info. `--offline` skips registry
+calls.
+
+It also flags tracked `.github/workflows/*` `uses:` refs that are not 40-char
+SHAs, exempting reusable `nathwn12/<repo>/.github/workflows/...@main` calls,
+and compares every pin with the same action under `--base` (default
+`origin/main`). A changed pin is an error unless `git log <base>..HEAD` mentions
+the action name, which records it as an intentional bump. `--json` emits
+`repo`, `version`, `versionSource`, `ok` and `findings`.
+
+## Repository discovery
+
+Without paths or `--here`, one level below each of `Q:/PROJECTS/GAMING/public`,
+`Q:/PROJECTS/GAMING/private`, `Q:/PROJECTS/PERSONAL/public` and
+`Q:/PROJECTS/PERSONAL/private` is scanned. A directory counts only if it
+contains `.git`; `archive`, `node_modules`, `src` and `.git` are skipped.
+Directories under a sibling `archive/` tree are named as `checkup: skipped
+(archive): <path>` instead of being dropped. A repo with no `origin` remote is
+keyed by its basename and named in the output as `no remote: keyed as <basename>`
+plus a summary count. A key is taken first from the `origin` identity, then a
+`.fleet.json` `name`, then the basename, so a renamed worktree keeps its
+exclusions and baseline entry. `node bin/checkup.mjs --json` reports
+`skippedArchives`, `noRemote` and each repo's `repoKeySource`.
