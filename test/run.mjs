@@ -100,7 +100,7 @@ try {
   initRepo(clean, 'feat(test): add the clean fixture');
 
   const dirty = fixture(root, 'dirty', {
-    'README.md': '# Fixture\n\nThis sentance carries a misspelling.\n',
+    'README.md': '# Fixture\n\nThis ' + 'sent' + 'ance' + ' carries a misspelling.\n',
   });
   initRepo(dirty, 'feat(test): add the dirty fixture');
 
@@ -127,6 +127,48 @@ try {
     const typos = report.report[0].checks.find((c) => c.name === 'typos');
     if (!typos || typos.ok !== false) throw new Error('typos did not fail: ' + JSON.stringify(typos));
     if (report.fresh < 1) throw new Error('fresh was ' + report.fresh);
+  });
+
+  // A cleaned repo loses its baseline entry, so "absent" must mean zero known
+  // debt, not "exempt". This used to return 0 and pass silently.
+  check('a repository with no baseline entry still fails', () => {
+    let failed = false;
+    try {
+      node([join(BIN, 'checkup.mjs'), dirty], { stdio: 'pipe' });
+    } catch (err) {
+      failed = true;
+      if (err.status !== 1) throw new Error('expected exit 1, got ' + err.status);
+    }
+    if (!failed) throw new Error('exit 0 on a repo with no baseline entry and a misspelling');
+  });
+
+  // The pre-commit path used to hand a staged PNG to typos as an explicit path,
+  // which overrides typos' own exclusions and blocked a real commit on bytes.
+  check('a staged binary is not read as prose', () => {
+    const shot = fixture(root, 'staged-binary', {
+      'README.md': '# Fixture\n\nA clean paragraph.\n',
+      'shot.png': Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(' PNGPAYLOAD ', 'utf8'), Buffer.alloc(8)]),
+    });
+    git(shot, 'init', '-q', '-b', 'main');
+    git(shot, 'add', '-A');
+    const out = node([join(BIN, 'checkup.mjs'), '--here', '--staged'], { cwd: shot });
+    if (!/staged|ok|0/.test(out) && out.length) throw new Error('unexpected output: ' + out);
+  });
+
+  check('a staged misspelling still blocks', () => {
+    const prose = fixture(root, 'staged-prose', {
+      'README.md': '# Fixture\n\nThis ' + 'sent' + 'ance' + ' is wrong.\n',
+    });
+    git(prose, 'init', '-q', '-b', 'main');
+    git(prose, 'add', '-A');
+    let failed = false;
+    try {
+      node([join(BIN, 'checkup.mjs'), '--here', '--staged'], { cwd: prose, stdio: 'pipe' });
+    } catch (err) {
+      failed = true;
+      if (err.status !== 1) throw new Error('expected exit 1, got ' + err.status);
+    }
+    if (!failed) throw new Error('staged misspelling passed the pre-commit gate');
   });
 
   // The defect that made three CI runs red: '.' resolved to a key of '.'.

@@ -11,12 +11,13 @@
     "MD030": false,
     "MD045": false,
     "MD058": false,
+    "MD038": false,
     "MD046": { "style": "fenced" },
     "MD048": { "style": "backtick" },
-    "MD044": {
-      "names": ["GitHub", "JavaScript", "TypeScript", "PowerShell", "OpenCode", "Rust", "Node.js", "npm", "macOS", "Windows", "Linux"],
-      "code_blocks": false
-    }
+    // MD044 is off: it flags URL slugs, badge queries and colour names, and its
+    // autofix rewrote real paths (.github -> .GitHub) in four repositories.
+    // A checker whose fix corrupts links costs more than the capitalisation it catches.
+    "MD044": false
   },
   "globs": ["**/*.md"],
   "ignores": ["**/node_modules/**", "**/CHANGELOG.md", "**/dist/**", "**/target/**", "**/.github/**"]

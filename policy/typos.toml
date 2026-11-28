@@ -5,6 +5,9 @@ extend-exclude = [
   # Vendored upstreams are verified by their own byte checks; editing their prose
   # breaks the repo (bytefry asserts camanjs byte-for-byte). Not our text.
   "third_party", "**/third_party/**",
+  # Vendored SDKs and multilingual data corpora: not prose this repo authors.
+  "lib/aimp-sdk", "lib/aimp-glue",
+  "benchmarks/fixtures", "benchmarks/retrieval_quality", "docs/validation",
   "*.min.js", "*.snap", "**/*.svg", "**/*.ico", "**/*.png", "baseline.json", "**/baseline.json",
 ]
 
@@ -79,3 +82,14 @@ mis = "mis"     # MEASUREITEMSTRUCT local, a Win32 abbreviation
 seeked = "seeked" # the media element event, not a misspelling of sought
 Heros = "Heros"   # an episode title in a filename fixture
 lits = "lits"    # a local holding literal values
+Consolacion = "Consolacion"   # a university name
+unknwn = "unknwn"   # a Windows SDK header name
+Fo = "Fo"   # the MSVC /Fo output flag
+Yoru = "Yoru"   # song title used by the romanization tests
+yoru = "yoru"   # the folded form the same test expects
+gya = "gya"   # Japanese romaji in the romanization table
+myu = "myu"   # Japanese romaji in the romanization table
+fo = "fo"   # Japanese romaji in the romanization table
+nstall = "nstall"   # a fragment of a regex, not a word
+uou = "uou"   # a mod author handle
+Marz = "Marz"   # a mod name

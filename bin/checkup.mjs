@@ -14,7 +14,7 @@
 // strict from day one without drowning in pre-existing debt.
 
 import { spawn } from 'node:child_process';
-import { existsSync, readdirSync, statSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readdirSync, statSync, readFileSync, writeFileSync, mkdirSync, openSync, readSync, closeSync } from 'node:fs';
 import { join, basename, dirname, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 
@@ -140,8 +140,39 @@ function readBaseline() {
 
 function has(repo, file) { return existsSync(join(repo, file)); }
 
+function inSubmodule(repo, path) {
+  const subs = submodulePaths(repo);
+  return subs.some((s) => path === s || path.startsWith(s + '/'));
+}
+
 // '.', './x' and an absolute path must all resolve to the same baseline key.
 function repoKey(repo) { return basename(resolve(repo)); }
+
+// A submodule is someone else's tree with its own spellings; the gate does not
+// own it, so its files are skipped the way a vendor directory is.
+// Paths one checker must skip for one repository. The gate owns them so no repo
+// carries its own copy of the config.
+function repoExcludes(repo) {
+  let map = {};
+  try {
+    map = JSON.parse(readFileSync(join(POLICY, 'excludes.json'), 'utf8'));
+  } catch {
+    return [];
+  }
+  const entry = map[repoKey(repo)];
+  const paths = entry && Array.isArray(entry.paths) ? entry.paths : [];
+  return paths.flatMap((p) => ['--exclude', p]);
+}
+
+function submodulePaths(repo) {
+  const file = join(repo, '.gitmodules');
+  if (!existsSync(file)) return [];
+  return readFileSync(file, 'utf8')
+    .split(/\r?\n/)
+    .filter((line) => line.trim().startsWith('path ='))
+    .map((line) => line.split('=')[1].trim().replace(/\\/g, '/'))
+    .filter(Boolean);
+}
 
 function detect(repo) {
   const d = { js: false, ts: false, python: false, package: false, workflows: [] };
@@ -175,11 +206,27 @@ async function commitRange(repo) {
 
 // Pre-commit path: only the files in this commit, so the hook is fast and never
 // blocks on debt that was already there.
+// An explicit path overrides typos' own exclusions, so a staged screenshot was
+// scanned as prose and blocked the commit on bytes inside a PNG.
+function isBinary(file) {
+  let fd;
+  try {
+    fd = openSync(file, 'r');
+    const buf = Buffer.alloc(8000);
+    const n = readSync(fd, buf, 0, 8000, 0);
+    return buf.subarray(0, n).includes(0);
+  } catch {
+    return true;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
 async function stagedPass(repo) {
   const diff = await run('git', ['diff', '--cached', '--name-only', '--diff-filter=ACMR'], { cwd: repo });
   const files = (diff.out || '').split(/\r?\n/).map((f) => f.trim()).filter(Boolean);
   if (!files.length) return 0;
-  const existing = files.filter((f) => existsSync(join(repo, f)));
+  const existing = files.filter((f) => existsSync(join(repo, f)) && !isBinary(join(repo, f)));
   if (!existing.length) return 0;
 
   const results = [];
@@ -201,7 +248,9 @@ function checkerList(repo) {
   const add = (name, fn, advisory) => list.push({ name, fn, advisory: Boolean(advisory) });
 
   add('commit', async () => run('node', [join(HERE, 'commit-lint.mjs'), '--range', await commitRange(repo)], { cwd: repo }));
-  add('typos', () => run('typos', ['--config', join(POLICY, 'typos.toml'), '.'], { cwd: repo }));
+  // Submodule trees belong to their own projects: keep their spellings out.
+  const subExcludes = [...submodulePaths(repo).flatMap((p) => ['--exclude', p]), ...repoExcludes(repo)];
+  add('typos', () => run('typos', ['--config', join(POLICY, 'typos.toml'), ...subExcludes, '.'], { cwd: repo }));
   add('markdown', () => run('markdownlint-cli2', ['--config', join(POLICY, 'markdownlint-cli2.jsonc')], { cwd: repo, timeout: 60000 }));
 
   if (d.js || d.ts) {
@@ -353,10 +402,12 @@ async function main() {
     }
   }
 
+  // A repository with no baseline entry has no known debt: every finding is a
+  // defect. It used to pass silently, which meant the repos this gate had just
+  // cleaned became exempt the moment their debt was cleared.
   const unmanaged = repos.filter((r) => !(repoKey(r) in baseline));
-  if (freshCount && !opts.strict && !opts.json && unmanaged.length && freshChecks.every((f) => unmanaged.includes(f.repo))) {
-    console.log('checkup: ' + unmanaged.length + ' repo(s) have no baseline yet; record one with --baseline. Not blocking.');
-    return 0;
+  if (unmanaged.length) {
+    console.log('checkup: ' + unmanaged.length + ' repo(s) have no baseline entry, so nothing is known debt there');
   }
   return freshCount ? 1 : 0;
 }
