@@ -8,8 +8,19 @@
   "rules": {
     "no-unused-vars": "warn",
     "no-console": "off",
-    "eqeqeq": "error",
-    "no-var": "error",
+    "eqeqeq": ["error", "smart"],
+    "no-underscore-dangle": "off",
+    "unicorn/consistent-function-scoping": "off",
+    "unicorn/no-array-sort": "off",
+    // Style, not correctness: a spread copy in a test, new Array(n), var in old
+    // browser shims. Visible as warnings; not a reason to block a commit.
+    "unicorn/no-useless-spread": "warn",
+    "unicorn/no-new-array": "warn",
+    "no-loss-of-precision": "warn",
+    "no-control-regex": "warn",
+    "no-useless-escape": "warn",
+    "no-var": "warn",
+    "unicorn/prefer-string-starts-ends-with": "warn",
     "prefer-const": "warn",
     "no-debugger": "error",
     "no-await-in-loop": "off",

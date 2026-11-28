@@ -21,5 +21,18 @@
       "tests/fixtures",
       "tests/test_lang.py"
     ]
+  },
+  "pear-slowed-reverb": {
+    "reason": "Translation catalogues and plugin patch diffs are data, not prose",
+    "paths": [
+      "src/i18n/resources",
+      "patches"
+    ]
+  },
+  "just-fps": {
+    "reason": "Dear ImGui is vendored upstream source",
+    "paths": [
+      "libs"
+    ]
   }
 }

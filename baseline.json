@@ -1,32 +1,13 @@
 {
-  "pz-mod-manager": [
-    "typos",
-    "markdown"
-  ],
-  "aimp-discord-presence": [
-    "typos",
-    "markdown",
-    "zizmor"
-  ],
+  "pz-mod-manager": [],
+  "aimp-discord-presence": [],
   "hand": [
     "typos",
     "markdown",
     "zizmor"
   ],
-  "my-chromium-extensions": [
-    "typos",
-    "markdown",
-    "oxlint",
-    "actionlint",
-    "zizmor"
-  ],
-  "nathwn12.github.io": [
-    "commit",
-    "typos",
-    "markdown",
-    "actionlint",
-    "zizmor"
-  ],
+  "my-chromium-extensions": [],
+  "nathwn12.github.io": [],
   "oc-collections": [
     "typos",
     "markdown",
@@ -34,84 +15,35 @@
     "actionlint",
     "zizmor"
   ],
-  "oc-templates": [
-    "markdown",
-    "actionlint",
-    "zizmor"
-  ],
-  "pear-slowed-reverb": [
-    "typos",
-    "markdown",
-    "oxlint",
-    "actionlint",
-    "zizmor"
-  ],
+  "oc-templates": [],
+  "pear-slowed-reverb": [],
   "puppet": [
     "typos",
     "markdown",
     "actionlint",
     "zizmor"
   ],
-  "slowburn": [
-    "typos",
-    "markdown",
-    "oxlint",
-    "zizmor"
-  ],
-  "spotify-playlist-to-youtube": [
-    "typos",
-    "markdown",
-    "ruff",
-    "ruff-format",
-    "zizmor"
-  ],
-  "vencord-bootstrap": [
-    "markdown",
-    "zizmor"
-  ],
-  "docs-template": [
-    "zizmor"
-  ],
-  "graymatter": [
-    "typos",
-    "markdown",
-    "zizmor"
-  ],
-  "just-fps": [
-    "typos",
-    "markdown",
-    "zizmor"
-  ],
-  "my-monkey-scripts": [
-    "markdown"
-  ],
-  "my-opencode-app": [
-    "markdown"
-  ],
-  "nathwn12-brand": [
-    "typos",
-    "markdown"
-  ],
-  "nathwn12-resume-generator": [
-    "typos",
-    "markdown",
-    "zizmor"
-  ],
-  "nomoborder": [
-    "typos",
-    "markdown",
-    "ruff",
-    "ruff-format",
-    "zizmor"
-  ],
-  "oc-bridge": [
-    "typos",
-    "markdown",
-    "oxlint",
-    "zizmor"
-  ],
-  "reset-anydesk-id": [
-    "typos",
-    "markdown"
-  ]
+  "slowburn": [],
+  "spotify-playlist-to-youtube": [],
+  "vencord-bootstrap": [],
+  "docs-template": [],
+  "graymatter": [],
+  "just-fps": [],
+  "my-monkey-scripts": [],
+  "my-opencode-app": [],
+  "nathwn12-brand": [],
+  "nathwn12-resume-generator": [],
+  "nomoborder": [],
+  "oc-bridge": [],
+  "reset-anydesk-id": [],
+  "mhw-db-auto": [],
+  "mhw-ls-auto": [],
+  "mhw-modding-source": [],
+  "MPO-GPU-FIX": [],
+  "arc-installer": [],
+  "bytefry": [],
+  "gladius": [],
+  "nathwn12": [],
+  "potflix": [],
+  "nstack-fleet": []
 }
