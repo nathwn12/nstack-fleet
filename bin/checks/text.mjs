@@ -1,12 +1,13 @@
-// text: byte-level hygiene over tracked text files.
+// text: byte-level hygiene over committed text blobs, never the worktree.
 // The mojibake table, prose mask and literal-escape rule are ported from the
 // harness's scripts/text-guard.mjs so this gate finds the same corruption the
 // owner otherwise fixes by hand. CRLF-only files are fine: only mixing fails.
 // A check may fail a repository; it may never crash the gate run.
 
-import { statSync, readFileSync } from 'node:fs';
+import { statSync, readFileSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
+import { mirrorBlobs } from './_git-blobs.mjs';
 
 const MAX_BYTES = 2 * 1024 * 1024;
 const POLICY = join(import.meta.dirname, '..', '..', 'policy');
@@ -222,8 +223,8 @@ function cap(lines) {
 }
 
 
-// One git call per repo, reused for both the authoritative binary signal and
-// the working-tree EOL verdict. i/-text or w/-text means git already decided
+// One git call per repo, reused for the binary signal and the narrow
+// worktree-shape note (only shapes git could never check out). i/-text or w/-text means git already decided
 // the file is binary, before any heuristic of ours.
 async function eolMap(repo, c) {
   const map = new Map();
@@ -241,38 +242,64 @@ async function eolMap(repo, c) {
 
 async function check(repo, c) {
   const eols = await eolMap(repo, c);
-  const findings = [];
-  let skippedBig = 0;
-  let skippedBinary = 0;
-  for (const rel of (await trackedList(repo, c)).sort()) {
-    const e = ext(rel);
-    if (BINARY.has(e)) continue;
-    const abs = join(repo, rel);
-    let size;
-    try { size = statSync(abs).size; } catch { continue; }
-    if (size > MAX_BYTES) { skippedBig += 1; continue; }
-    let buf;
-    try { buf = readFileSync(abs); } catch { continue; }
-    // Two-tier binary filter. First git's authoritative verdict from the one
-    // `ls-files --eol` call (i/-text or w/-text); then, for files git calls
-    // text but that carry binary payload, the NUL-in-first-8000-bytes
-    // heuristic. Binary files are skipped whole: no EOL, BOM, mojibake or
-    // literal-escape verdict is meaningful on them. A UTF-16 BOM is the
-    // heuristic exception: mis-encoded text must still fail. A NUL past byte
-    // 8000 in a text file is the corruption the original rule exists for.
-    const gitBinary = eols.get(rel);
-    if (gitBinary && (gitBinary.index === '-text' || gitBinary.work === '-text')) { skippedBinary += 1; continue; }
-    const utf16 = buf.length >= 2 && ((buf[0] === 0xFF && buf[1] === 0xFE) || (buf[0] === 0xFE && buf[1] === 0xFF));
-    if (!utf16 && buf.subarray(0, Math.min(8000, buf.length)).includes(0)) { skippedBinary += 1; continue; }
-    for (const f of inspect(rel, buf)) {
-      findings.push(rel + ': line ' + f.line + ': ' + f.reason);
+  const paths = await trackedList(repo, c);
+  // One shared reader: text judges exactly the committed bytes go/rust judge,
+  // so a dirty worktree cannot create a finding nobody can commit away.
+  const mirror = mirrorBlobs(repo, paths, 'fleet-text-');
+  try {
+    if (mirror.gitMissing) return { ok: true, out: 'skipped: git not on PATH' };
+    const findings = [];
+    const divergent = [];
+    let skippedBig = 0;
+    let skippedBinary = 0;
+    for (const rel of mirror.written.sort()) {
+      const e = ext(rel);
+      if (BINARY.has(e)) continue;
+      const abs = join(mirror.dir, rel);
+      let size;
+      try { size = statSync(abs).size; } catch { continue; }
+      if (size > MAX_BYTES) { skippedBig += 1; continue; }
+      let buf;
+      try { buf = readFileSync(abs); } catch { continue; }
+      // Binary filter: git's authoritative i/-text from the one eol call,
+      // then the NUL-in-first-8000 heuristic. A UTF-16 BOM is mis-encoded
+      // text and stays a finding; a later NUL in text is corruption.
+      const gitBinary = eols.get(rel);
+      if (gitBinary && gitBinary.index === '-text') { skippedBinary += 1; continue; }
+      const utf16 = buf.length >= 2 && ((buf[0] === 0xFF && buf[1] === 0xFE) || (buf[0] === 0xFE && buf[1] === 0xFF));
+      if (!utf16 && buf.subarray(0, Math.min(8000, buf.length)).includes(0)) { skippedBinary += 1; continue; }
+      for (const f of inspect(rel, buf)) findings.push(rel + ': line ' + f.line + ': ' + f.reason);
+      // Only a shape git cannot produce is worth reporting: i/lf -> w/crlf
+      // is a normal autocrlf checkout and i/lf -> w/lf a normal eol=lf one.
+      const work = gitBinary && gitBinary.work;
+      let workShape = '';
+      if (work === 'w/mixed') workShape = 'w/mixed';
+      else if (work === 'w/none') {
+        try { if (statSync(join(repo, rel)).size > 0) workShape = 'w/none'; } catch { }
+      }
+      if (workShape && !divergent.some((d) => d.startsWith(rel + ': '))) {
+        let crlf = 0;
+        let lf = 0;
+        try {
+          const workText = readFileSync(join(repo, rel), 'utf8');
+          crlf = (workText.match(/\r\n/g) || []).length;
+          lf = (workText.replace(/\r\n/g, '').match(/\n/g) || []).length;
+        } catch { }
+        divergent.push(rel + ': ' + workShape + ' (' + crlf + ' CRLF, ' + lf + ' LF)');
+      }
     }
+    const ok = findings.length === 0;
+    const out = cap([...findings].sort());
+    if (skippedBig) out.push('note: skipped ' + skippedBig + ' tracked text file(s) over 2 MB');
+    if (skippedBinary) out.push('note: skipped ' + skippedBinary + ' binary ' + (skippedBinary === 1 ? 'file' : 'files'));
+    if (divergent.length) {
+      out.push('note: worktree differs from HEAD in ' + divergent.length + ' files (e.g. ' + divergent.slice(0, 3).join('; ') + '); the committed bytes are clean');
+    }
+    for (const note of mirror.notes.slice(0, 5)) out.push(note);
+    return { ok, out: out.join('\n') };
+  } finally {
+    rmSync(mirror.dir, { recursive: true, force: true });
   }
-  const ok = findings.length === 0;
-  const out = cap([...findings].sort());
-  if (skippedBig) out.push('note: skipped ' + skippedBig + ' tracked text file(s) over 2 MB');
-  if (skippedBinary) out.push('note: skipped ' + skippedBinary + ' binary ' + (skippedBinary === 1 ? 'file' : 'files'));
-  return { ok, out: out.join('\n') };
 }
 
 export default {
