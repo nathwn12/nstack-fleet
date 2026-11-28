@@ -125,7 +125,7 @@ function run(cmd, argv, opts) {
 
 // Only real findings: 'file:line:col message', 'error[rule]', 'warning[rule]'.
 // Tool log chatter (WARN/INFO lines, collector traces) is not a finding.
-const SIGNAL = /(^|\s)(error|warning)\b|error\[|warning\[|✖|×|FAIL|unformatted|would reformat|would have printed|rejected|not allowed|found \d+ (error|problem)|shellcheck reported issue|\bSC\d{4}\b/i;
+const SIGNAL = /(^|\s)(error|warning)\b|error\[|warning\[|✖|×|FAIL|unformatted|would reformat|would have printed|rejected|not allowed|found \d+ (error|problem)|shellcheck reported issue|\bSC\d{4}\b|env value \$[A-Za-z_]\w* is a literal/i;
 const CHATTER = /^(WARN|INFO|DEBUG|TRACE)\b|collect_|^\.\.\.|Compiling|Blocking/;
 const NOISE = /^(Finding:|Linting:|Aggregating|Logs:|checkup:)/i;
 
