@@ -12,9 +12,9 @@ permissions:
   contents: read
 
 # Pinned so a runner image update cannot invent a finding the machine never sees.
-# Bump these and .github/ci/package.json together, or the two gates drift apart.
+# Bump these, the typos pin below and .github/ci/package.json together,
+# or the two gates drift apart. `with:` inputs take literals, not ${VAR}.
 env:
-  TYPOS_VERSION: 1.52.2
   ACTIONLINT_VERSION: 1.7.12
   RUFF_VERSION: 0.17.6
   ZIZMOR_VERSION: 1.33.1
@@ -45,7 +45,7 @@ jobs:
       - name: Install typos
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
         with:
-          tool: typos@${TYPOS_VERSION}
+          tool: typos@1.52.2
 
       - name: Install actionlint
         run: |
