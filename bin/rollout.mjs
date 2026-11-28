@@ -66,6 +66,8 @@ for (const repo of repos) {
   writeFileSync(file, WF);
   sh(repo, 'git', ['add', '.github/workflows/checkup.yml']);
   sh(repo, 'git', ['-c', 'user.name=nathwn12', '-c', 'user.email=nathwn12@users.noreply.github.com', 'commit', '-q', '-m', 'ci(checkup): run the fleet gate on every pull request', '--no-verify']);
+  // A new repository must also record its starting debt, or the gate opens red.
+  sh(repo, 'node', [join(import.meta.dirname, 'checkup.mjs'), '--here', '--baseline']);
 }
 
 for (const c of changed) console.log((apply ? 'written ' : 'would write ') + basename(c.repo) + (c.dirty ? '  (' + c.dirty + ' uncommitted files left alone)' : ''));
