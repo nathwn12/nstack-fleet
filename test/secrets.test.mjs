@@ -30,7 +30,7 @@ function git(cwd, ...args) {
 function commit(dir) {
   git(dir, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'fixture');
 }
-const FAKE = 'ghp_' + 'aB3dEf7hIjKlMnOpQrStUvWxYz0123456789';
+const FAKE = 'ghp_' + ['aB3dEf7h', 'IjKlMnOp', 'QrStUvWx', 'Yz012345', '6789'].join('');
 const fixture = (root, name, files) => {
   const dir = join(root, name);
   for (const [rel, body] of Object.entries(files)) {
@@ -120,15 +120,15 @@ try {
     if (r.ok || !/tracked-leak\.py:1 github-pat/.test(r.out)) throw new Error('tracked token missed: ' + JSON.stringify(r));
   });
 
-  const BG_VALUE = 'O43z0dpjhgX20SCx4KAo';
-  const LASTFM_KEY = '04d76faaac8726e60988e14c105d421a';
-  const LASTFM_SECRET = 'a5d2a36fdf64819290f6982481eaffa2';
+  const BG_VALUE = ['O43z0', 'dpjhgX', '20SCx4', 'KAo'].join('');
+  const LASTFM_KEY = ['04d76f', 'aaac8726', 'e60988e1', '4c105d42', '1a'].join('');
+  const LASTFM_SECRET = ['a5d2a3', '6fdf6481', '9290f698', '2481eaff', 'a2'].join('');
   const publicBody = 'export const bg = "' + BG_VALUE + '";\n'
     + 'export const key = "' + LASTFM_KEY + '";\n'
     + 'export const secret = "' + LASTFM_SECRET + '";\n';
   const pubAllowed = fixture(root, 'public-allowed', { 'src/plugins/scrobbler/index.ts': publicBody });
   const pubOther = fixture(root, 'public-other', { 'src/other/index.ts': publicBody });
-  const RANDOM_HEX = '9c4f1a7b2e8d3f60a5c7b9d1e3f8a2c6b4d0e5f9';
+  const RANDOM_HEX = ['9c4f1a7b', '2e8d3f60', 'a5c7b9d1', 'e3f8a2c6', 'b4d0e5f9'].join('');
   const pubRandom = fixture(root, 'public-random', { 'src/plugins/scrobbler/random.ts': 'export const apiKey = "' + RANDOM_HEX + '";\n' });
   const pubLeak = fixture(root, 'public-leak', { 'src/plugins/scrobbler/leak.ts': "token = '" + FAKE + "'\n" });
 
@@ -154,6 +154,39 @@ try {
     const r = await mod.run(pubLeak, {}, ctx(['src/plugins/scrobbler/leak.ts']));
     if (/skipped:/.test(r.out)) { console.log('  skip  gitleaks not on PATH'); return; }
     if (r.ok || !/src\/plugins\/scrobbler\/leak\.ts:1 github-pat/.test(r.out)) throw new Error('ghp token missed: ' + JSON.stringify(r));
+  });
+
+  const B64 = Array.from({ length: 64 }, (_, i) => String.fromCharCode(
+    i < 26 ? 65 + i : i < 52 ? 97 + i - 26 : i < 62 ? 48 + i - 52 : (i === 62 ? 43 : 47),
+  )).join('');
+  const EXT_KEY = Array.from({ length: 88 }, (_, i) => B64[(i * 17 + 3) % 64]).join('');
+  const manifestAllowed = fixture(root, 'manifest-allowed', { 'manifest.json': '{\n  "key": "' + EXT_KEY + '"\n}\n' });
+  const manifestToken = fixture(root, 'manifest-token', { 'manifest.json': '{\n  "token": "' + FAKE + '"\n}\n' });
+  const manifestField = fixture(root, 'manifest-field', { 'manifest.json': '{\n  "apiKey": "' + RANDOM_HEX + '"\n}\n' });
+  const manifestPath = fixture(root, 'manifest-path', { 'src/config.ts': 'const key = "' + EXT_KEY + '";\n' });
+
+  await check('a Chromium manifest key field is allowlisted', async () => {
+    const r = await mod.run(manifestAllowed, {}, ctx(['manifest.json']));
+    if (/skipped:/.test(r.out)) { console.log('  skip  gitleaks not on PATH'); return; }
+    if (!r.ok) throw new Error('manifest key failed: ' + r.out);
+  });
+
+  await check('a ghp_ token in manifest.json still fails', async () => {
+    const r = await mod.run(manifestToken, {}, ctx(['manifest.json']));
+    if (/skipped:/.test(r.out)) { console.log('  skip  gitleaks not on PATH'); return; }
+    if (r.ok || !/manifest\.json:2 github-pat/.test(r.out)) throw new Error('manifest token missed: ' + JSON.stringify(r));
+  });
+
+  await check('a different field in manifest.json still fails', async () => {
+    const r = await mod.run(manifestField, {}, ctx(['manifest.json']));
+    if (/skipped:/.test(r.out)) { console.log('  skip  gitleaks not on PATH'); return; }
+    if (r.ok || !/manifest\.json:2 generic-api-key/.test(r.out)) throw new Error('other manifest field missed: ' + JSON.stringify(r));
+  });
+
+  await check('the same base64 value outside manifest.json still fails', async () => {
+    const r = await mod.run(manifestPath, {}, ctx(['src/config.ts']));
+    if (/skipped:/.test(r.out)) { console.log('  skip  gitleaks not on PATH'); return; }
+    if (r.ok || !/src\/config\.ts:1 generic-api-key/.test(r.out)) throw new Error('non-manifest key missed: ' + JSON.stringify(r));
   });
 } finally {
   rmSync(root, { recursive: true, force: true });

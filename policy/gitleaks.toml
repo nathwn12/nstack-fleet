@@ -50,3 +50,11 @@ id = "generic-api-key"
     condition = "AND"
     paths = ['''(^|/)src/plugins/scrobbler/''']
     regexes = ['''^a5d2a36fdf64819290f6982481eaffa2$''']
+
+  # Chromium manifests publish a base64 public key in "key" to pin the extension ID.
+    [[rules.allowlists]]
+    description = "Chromium manifest key field"
+    condition = "AND"
+    paths = ['''(^|/)manifest\.json$''']
+    regexTarget = "line"
+    regexes = ['''"key"\s*:''']
