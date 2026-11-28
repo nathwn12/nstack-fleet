@@ -1,9 +1,45 @@
 #!/bin/sh
-# nstack full gate before a push leaves the machine.
+# nstack full gate before a push leaves a MANAGED repository. A tree we merely
+# contribute to must not be held to a stranger's history.
 [ "$NSTACK_HOOKS" = "0" ] && exit 0
-GATE="$HOME/.config/opencode/fleet/bin/checkup.mjs"
+FLEET_HOME="${NSTACK_FLEET_HOME:-$HOME/.config/opencode/fleet}"
+GATE="$FLEET_HOME/bin/checkup.mjs"
+BASELINE="${NSTACK_FLEET_BASELINE:-$FLEET_HOME/baseline.json}"
 [ -f "$GATE" ] || exit 0
 command -v node >/dev/null 2>&1 || exit 0
+
+ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+ROOT=$(printf '%s' "$ROOT" | sed 's|\\|/|g; s|^/\([A-Za-z]\)/|\1:/|')
+NAME=$(basename "$ROOT")
+managed=0
+
+# Roots may be overridden for isolated tests (NSTACK_FLEET_ROOTS, colon separated).
+ROOTS="${NSTACK_FLEET_ROOTS:-Q:/PROJECTS/GAMING/public|Q:/PROJECTS/GAMING/private|Q:/PROJECTS/PERSONAL/public|Q:/PROJECTS/PERSONAL/private}"
+OLDIFS=$IFS
+IFS='|'
+for r in $ROOTS; do
+  r=$(printf '%s' "$r" | sed 's|\\|/|g; s|^/\([A-Za-z]\)/|\1:/|')
+  case "$ROOT/" in "$r"/*) managed=1;; esac
+done
+IFS=$OLDIFS
+
+[ "$managed" -eq 0 ] && [ -f "$ROOT/.fleet.json" ] && managed=1
+
+if [ "$managed" -eq 0 ] && [ -f "$BASELINE" ]; then
+  # Same identity order as checkup: origin, then .fleet.json name, then basename.
+  ORIGIN=$(git remote get-url origin 2>/dev/null | sed 's|\\|/|g; s|/*$||; s|.*/||; s|\.git$||')
+  MARKER=$(sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/.fleet.json" 2>/dev/null | head -n 1)
+  for c in $ORIGIN $MARKER "$NAME"; do
+    [ -z "$c" ] && continue
+    if grep -F "\"$c\":" "$BASELINE" >/dev/null 2>&1; then managed=1; break; fi
+  done
+fi
+
+if [ "$managed" -eq 0 ]; then
+  printf 'fleet gate: not a managed repository (%s); push not gated\n' "$NAME"
+  exit 0
+fi
+
 # In-flight checker work makes the tree describe itself, not the pushed commit.
 DIRTY=$(git status --porcelain 2>/dev/null | wc -l | tr -d " ")
 if [ -n "$DIRTY" ] && [ "$DIRTY" -gt 0 ]; then
