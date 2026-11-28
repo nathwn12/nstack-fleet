@@ -56,11 +56,11 @@ jobs:
         run: pip install --quiet "ruff==${RUFF_VERSION}" "zizmor==${ZIZMOR_VERSION}"
 
       - name: Install node checkers
-        # Locked in .github/ci/package.json, installed by lockfile, so the tool
+        # Locked in the fleet repo's .github/ci/package.json, installed by lockfile, so the tool
         # set is identical on every run instead of whatever is newest today.
         run: |
-          npm ci --prefix .github/ci --silent --no-audit --no-fund
-          echo "$PWD/.github/ci/node_modules/.bin" >> "$GITHUB_PATH"
+          npm ci --prefix .fleet/.github/ci --silent --no-audit --no-fund
+          echo "$PWD/.fleet/.github/ci/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Run checkup
         # Reporting by default: a runner and the machine resolve tool versions
