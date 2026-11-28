@@ -43,7 +43,7 @@
     ]
   },
   "oc-collections": {
-    "reason": "A truncation fixture asserting the value `caf`, too common a string to allowlist globally",
+    "reason": "A truncation fixture that asserts a short prefix of a decomposed accented string, too common to allowlist globally",
     "paths": [
       "packages/oc-discord-rpc/test"
     ]
