@@ -4,4 +4,9 @@
 GATE="$HOME/.config/opencode/fleet/bin/checkup.mjs"
 [ -f "$GATE" ] || exit 0
 command -v node >/dev/null 2>&1 || exit 0
+# In-flight checker work makes the tree describe itself, not the pushed commit.
+DIRTY=$(git status --porcelain 2>/dev/null | wc -l | tr -d " ")
+if [ -n "$DIRTY" ] && [ "$DIRTY" -gt 0 ]; then
+  printf "fleet gate: working tree dirty (%s paths); results describe the tree, not the last commit\n" "$DIRTY"
+fi
 exec node "$GATE" --here --quiet

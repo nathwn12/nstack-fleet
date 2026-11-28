@@ -1,0 +1,52 @@
+title = "nstack fleet secrets gate"
+
+[extend]
+useDefault = true
+
+# Rust/JS build output is untracked (hand/target alone is 7.8 GB) and the
+# ignore checker already fails on tracked build output; scanning it dominates runtime.
+[[allowlists]]
+description = "Untracked build output"
+paths = [
+  '''(^|/)(target|node_modules)/''',
+]
+
+# hand's Rust tests use fixture-secret-4821 as a fake value, not a credential.
+[[allowlists]]
+description = "Fixture-prefixed fake values"
+regexes = ['''(?i)fixture-[a-z0-9_-]{4,}''']
+
+# Fixture keys under tests/fixtures are deliberately fake but realistically shaped.
+[[allowlists]]
+description = "Fixture keys under tests/fixtures"
+paths = ['''(^|/)tests/fixtures/''']
+
+# graymatter's two Go contract tests write a fake token into a temporary MCP config.
+[[allowlists]]
+description = "graymatter MCP contract-test fake token"
+paths = ['''cmd/graymatter/cmd_init_(cli_)?contract_test\.go$''']
+
+# The three public values below are allowlisted per rule, with AND so the exact value is ignored only at its own plugin path.
+[[rules]]
+id = "generic-api-key"
+
+  # O43z0dpjhgX20SCx4KAo is a public Innertube/BotGuard web-client constant from BgUtils material, not a credential.
+    [[rules.allowlists]]
+    description = "Public Innertube/BotGuard web-client constant"
+    condition = "AND"
+    paths = ['''(^|/)src/plugins/(downloader|scrobbler)/''']
+    regexes = ['''^O43z0dpjhgX20SCx4KAo$''']
+
+  # 04d76faaac8726e60988e14c105d421a is Last.fm's published demo API key, quoted verbatim in pear-desktop's public issue threads.
+    [[rules.allowlists]]
+    description = "Last.fm published demo API key"
+    condition = "AND"
+    paths = ['''(^|/)src/plugins/scrobbler/''']
+    regexes = ['''^04d76faaac8726e60988e14c105d421a$''']
+
+  # a5d2a36fdf64819290f6982481eaffa2 is the paired Last.fm demo secret from the same public bug report.
+    [[rules.allowlists]]
+    description = "Last.fm published demo API secret"
+    condition = "AND"
+    paths = ['''(^|/)src/plugins/scrobbler/''']
+    regexes = ['''^a5d2a36fdf64819290f6982481eaffa2$''']
