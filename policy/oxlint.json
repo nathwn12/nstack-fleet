@@ -12,6 +12,9 @@
     "no-underscore-dangle": "off",
     "unicorn/consistent-function-scoping": "off",
     "unicorn/no-array-sort": "off",
+    // Repositories assert on this literal shape in their own wiring tests, and
+    // spreading undefined is already safe. A cosmetic rule must not fight a guard.
+    "unicorn/no-useless-fallback-in-spread": "off",
     // Style, not correctness: a spread copy in a test, new Array(n), var in old
     // browser shims. Visible as warnings; not a reason to block a commit.
     "unicorn/no-useless-spread": "warn",

@@ -103,3 +103,6 @@ writeable = "writeable"   # the Rust trait name
 flate = "flate"   # flate2 compression naming
 Gir = "Gir"   # a function-pointer type alias in the Windows UIA bindings
 Ges = "Ges"   # a function-pointer type alias in the Windows UIA bindings
+Hel = "Hel"   # a selector fixture split as Hel<span>lo</span>
+ded = "ded"   # a git hash fragment
+loca = "loca"   # a paired context id alongside locb
