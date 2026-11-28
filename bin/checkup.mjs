@@ -20,7 +20,8 @@ import { createHash } from 'node:crypto';
 
 const HERE = import.meta.dirname;
 const POLICY = join(HERE, '..', 'policy');
-const BASELINE = join(HERE, '..', '..', '.nstack', 'checkup-baseline.json');
+// Lives beside the policy so CI gets the same baseline the machine has.
+const BASELINE = join(HERE, '..', 'baseline.json');
 
 const ROOTS = [
   'Q:/PROJECTS/GAMING/public',
@@ -251,7 +252,7 @@ async function main() {
   const results = await Promise.all(jobs.map(async (j) => {
     const r = await j.fn();
     const fps = r.ok === false ? fingerprints(j.name, r.out) : [];
-    const knownSet = new Set(baseline[j.repo] || []);
+    const knownSet = new Set(baseline[basename(j.repo)] || []);
     const fresh = r.ok === false ? fps.filter((f) => !knownSet.has(f)) : [];
     return { repo: j.repo, name: j.name, fps, fresh, known: r.ok === false && fresh.length === 0, ...r };
   }));
@@ -265,7 +266,7 @@ async function main() {
 
   if (opts.writeBaseline) {
     const next = {};
-    for (const repo of repos) next[repo] = [...new Set(failures.filter((r) => r.repo === repo).flatMap((r) => r.fps))];
+    for (const repo of repos) next[basename(repo)] = [...new Set(failures.filter((r) => r.repo === repo).flatMap((r) => r.fps))];
     mkdirSync(dirname(BASELINE), { recursive: true });
     writeFileSync(BASELINE, JSON.stringify(next, null, 2) + '\n');
     console.log('checkup: baseline recorded for ' + repos.length + ' repos, ' + failures.length + ' known findings');
@@ -318,7 +319,7 @@ async function main() {
     }
   }
 
-  const unmanaged = repos.filter((r) => !(r in baseline));
+  const unmanaged = repos.filter((r) => !(basename(r) in baseline));
   if (freshCount && !opts.strict && !opts.json && unmanaged.length && freshChecks.every((f) => unmanaged.includes(f.repo))) {
     console.log('checkup: ' + unmanaged.length + ' repo(s) have no baseline yet; record one with --baseline. Not blocking.');
     return 0;
