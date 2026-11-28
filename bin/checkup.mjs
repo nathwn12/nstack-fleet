@@ -229,15 +229,20 @@ function parseIdentity(url) {
   return short ? { full: short, short } : null;
 }
 
-function markerName(repo) {
+function fleetMarker(repo) {
   try {
     const file = join(repo, '.fleet.json');
-    if (!existsSync(file)) return null;
+    if (!existsSync(file)) return {};
     const j = JSON.parse(readFileSync(file, 'utf8'));
-    return typeof j.name === 'string' && j.name.trim() ? j.name.trim() : null;
+    return j && typeof j === 'object' ? j : {};
   } catch {
-    return null;
+    return {};
   }
+}
+
+function markerName(repo) {
+  const name = fleetMarker(repo).name;
+  return typeof name === 'string' && name.trim() ? name.trim() : null;
 }
 
 const keyCache = new Map();
@@ -285,12 +290,56 @@ function keyInfo(repo) {
 
 function repoKey(repo) { return keyInfo(repo).key; }
 
-// Paths one checker must skip for one repository. The gate owns them so no repo
-// carries its own copy of the config.
+// One merge of the central and repo-local exclusion lists. Prefix semantics
+// are the same as the --exclude paths typos has always received.
+function normExclude(path) {
+  return String(path).replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '').trim();
+}
+
+// A repo may declare its own exclusions, but an exclusion with no stated
+// reason is a gate that a worker can silently weaken. Treat it as a policy
+// error, not a string to be quietly ignored.
+function localExclusions(repo) {
+  const raw = fleetMarker(repo).excludes;
+  const entries = [];
+  const errors = [];
+  if (raw === undefined) return { entries, errors };
+  if (!Array.isArray(raw)) {
+    errors.push('invalid .fleet.json: excludes is not an array');
+    return { entries, errors };
+  }
+  raw.forEach((item, i) => {
+    if (typeof item !== 'object' || item === null || typeof item.reason !== 'string' || !item.reason.trim()) {
+      errors.push('invalid .fleet.json: excludes[' + i + '] has no reason');
+    } else if (typeof item.path !== 'string' || !item.path.trim()) {
+      errors.push('invalid .fleet.json: excludes[' + i + '] has no path');
+    } else {
+      entries.push({ path: normExclude(item.path), reason: item.reason.trim() });
+    }
+  });
+  return { entries, errors };
+}
+
+function exclusionInfo(repo) {
+  const entry = readExcludes()[repoKey(repo)] || {};
+  const centralPaths = (Array.isArray(entry.paths) ? entry.paths : []).map(normExclude).filter(Boolean);
+  const local = localExclusions(repo);
+  return {
+    centralPaths,
+    localEntries: local.entries,
+    errors: local.errors,
+    prefixes: [...new Set([...centralPaths, ...local.entries.map((e) => e.path)])],
+  };
+}
+
+function isExcluded(path, prefixes) {
+  const p = normExclude(path);
+  return prefixes.some((q) => p === q || p.startsWith(q + '/'));
+}
+
+// The typos checker consumes the same merged list through its --exclude flags.
 function repoExcludes(repo) {
-  const entry = readExcludes()[repoKey(repo)];
-  const paths = entry && Array.isArray(entry.paths) ? entry.paths : [];
-  return paths.flatMap((p) => ['--exclude', p]);
+  return exclusionInfo(repo).prefixes.flatMap((p) => ['--exclude', p]);
 }
 
 // Every checker exports the same object. Sorting is by the original CLI order
@@ -329,7 +378,7 @@ async function loadChecks() {
   return mods;
 }
 
-function checkerList(repo, d, checks, slow) {
+function checkerList(repo, d, checks, slow, included, excludedCounts) {
   const list = [];
   for (const c of checks) {
     if (typeof c.detect === 'function' && !c.detect(d)) continue;
@@ -355,7 +404,11 @@ function checkerList(repo, d, checks, slow) {
           hooks: ROOT,
           repoExcludes,
           slow,
+          // Full git view for discovery; the filtered view is what content
+          // checkers must read. Siblings move to ctx.included in their own lanes.
           tracked: d.files,
+          included: included.get(repo),
+          excludedCount: excludedCounts.get(repo) || 0,
         };
         const result = await c.run(repo, d, ctx);
         const call = [...calls].reverse().find((x) => x[0] !== 'git') || calls[calls.length - 1];
@@ -505,6 +558,11 @@ async function fleetStamp() {
 // A repo's row is the wall window its checks occupied, not the sum of their
 // wall times: concurrent checks overlap, so a sum would disagree with the run
 // total by a factor nobody can explain from the output.
+function exclusionLabel(data) {
+  if (!data || (!data.localDeclared && !data.centralDeclared)) return '';
+  return 'excluded ' + data.matched + ' paths (local ' + data.localDeclared + ', central ' + data.centralDeclared + ')';
+}
+
 function repoMs(repo, results, probes) {
   const mine = results.filter((r) => r.repo === repo);
   const checks = mine.length
@@ -535,11 +593,34 @@ async function main() {
   const facts = new Map(await Promise.all(repos.map(async (r) => [r, await detect(r)])));
   const baseline = readBaseline();
 
+  // Build exclusions once per repo. ctx.tracked stays the full git list.
+  const included = new Map();
+  const excludedCounts = new Map();
+  const exclusionData = new Map();
+  const policyErrors = new Map();
+  for (const repo of repos) {
+    const tracked = facts.get(repo).files;
+    const info = exclusionInfo(repo);
+    const kept = tracked.filter((p) => !isExcluded(p, info.prefixes));
+    const localMatched = info.localEntries.filter((e) => tracked.some((p) => isExcluded(p, [e.path]))).length;
+    const staleLocal = info.localEntries.filter((e) => !tracked.some((p) => isExcluded(p, [e.path]))).map((e) => e.path);
+    exclusionData.set(repo, {
+      matched: tracked.length - kept.length,
+      localDeclared: info.localEntries.length,
+      centralDeclared: info.centralPaths.length,
+      localMatched,
+      staleLocal,
+    });
+    included.set(repo, kept);
+    excludedCounts.set(repo, tracked.length - kept.length);
+    policyErrors.set(repo, info.errors);
+  }
+
   const jobs = [];
   for (const repo of repos) {
     const d = facts.get(repo);
     if (opts.fix) await applyFixes(repo, d);
-    for (const c of checkerList(repo, d, checks, slow)) {
+    for (const c of checkerList(repo, d, checks, slow, included, excludedCounts)) {
       if (opts.only && !opts.only.includes(c.name)) continue;
       if (opts.portable && !c.portable) continue;
       if (!slow && c.tier === 'slow') continue;
@@ -606,6 +687,9 @@ async function main() {
     probeMs.set(repo, performance.now() - probeStart);
   }
 
+  const allPolicyErrors = repos.flatMap((repo) => (policyErrors.get(repo) || [])
+    .map((error) => ({ repo: keyInfo(repo).key, error })));
+  const policyCount = allPolicyErrors.length;
   const noRemoteCount = repos.filter((r) => !keyInfo(r).hasRemote).length;
   const stale = await staleBaselineKeys(baseline);
   // The run total includes the dirty/behind probes above, not just checkers.
@@ -620,7 +704,11 @@ async function main() {
         repoKey: info.key,
         repoKeySource: info.source,
         noRemote: !info.hasRemote,
-        ok: !mine.some((r) => r.fresh && r.fresh.length),
+        excludedCount: excludedCounts.get(repo) || 0,
+        excludedLabel: exclusionLabel(exclusionData.get(repo)),
+        staleExcludes: (exclusionData.get(repo) || {}).staleLocal || [],
+        policyErrors: (policyErrors.get(repo) || []).slice(),
+        ok: !mine.some((r) => r.fresh && r.fresh.length) && !(policyErrors.get(repo) || []).length,
         dirty: dirty[info.key] || false,
         behindBy: behindBy[info.key] || 0,
         checks: mine.map((r) => ({
@@ -637,9 +725,10 @@ async function main() {
       totalMs, fleetSha, repos: report.length, checks: results.length - skipped.length,
       known: knownCount, fresh: freshCount,
       noRemote: noRemoteCount, staleKeys: stale, skippedArchives: [...skippedArchives].sort(),
+      policyErrors: allPolicyErrors,
       report,
     }, null, 2));
-    return freshCount ? 1 : 0;
+    return freshCount + policyCount ? 1 : 0;
   }
 
   if (!opts.quiet) {
@@ -655,9 +744,17 @@ async function main() {
       const bad = rows.filter((r) => r.fresh && r.fresh.length);
       const debt = rows.filter((r) => r.ok === false && !(r.fresh && r.fresh.length));
       const ms = repoMs(rows[0].repo, results, probeMs);
-      const label = bad.length ? 'FAIL' : debt.length ? 'debt' : 'ok  ';
+      const errors = policyErrors.get(rows[0].repo) || [];
+      const label = errors.length || bad.length ? 'FAIL' : debt.length ? 'debt' : 'ok  ';
       const noRemote = !keyInfo(rows[0].repo).hasRemote ? '  no remote: keyed as ' + name : '';
-      console.log('  ' + label + '  ' + name.padEnd(30) + String(rows.length).padStart(2) + ' checks ' + String(ms).padStart(5) + 'ms' + noRemote);
+      const data = exclusionData.get(rows[0].repo);
+      const excl = exclusionLabel(data);
+      console.log('  ' + label + '  ' + name.padEnd(30) + String(rows.length).padStart(2) + ' checks ' + String(ms).padStart(5) + 'ms' + noRemote + (excl ? '  ' + excl : ''));
+      if (data && data.staleLocal.length) {
+        console.log('            excluded ' + data.matched + ' paths (local: ' + data.localDeclared
+          + ' declared, ' + data.localMatched + ' matched): ' + data.staleLocal.join(', '));
+      }
+      for (const err of errors) console.log('            ' + err);
       for (const b of bad) {
         console.log('            ' + b.name + ' (' + b.fresh.length + ' new, ' + b.count + ' findings): ' + summarize(b.full).slice(0, 160));
         if (b.truncated) console.log('              repro: ' + b.cmd);
@@ -673,6 +770,7 @@ async function main() {
   if (skipped.length) console.log('checkup: install to enable -> ' + [...new Set(skipped.map((s) => s.name))].join(', '));
   if (skippedArchives.size) console.log('checkup: skipped (archive): ' + [...skippedArchives].sort().join(', '));
   if (noRemoteCount) console.log('checkup: ' + noRemoteCount + ' repo' + (noRemoteCount === 1 ? '' : 's') + ' keyed without a remote');
+  if (policyCount) console.log('checkup: ' + policyCount + ' policy error(s) in .fleet.json');
   for (const k of stale) console.log('checkup: ' + k + ': stale baseline, no repository');
   const behindNames = Object.entries(behindBy).filter(([, v]) => v > 0).map(([k, v]) => k + ' (' + v + ' behind)');
   if (behindNames.length) console.log('checkup: ' + behindNames.length + ' repo(s) have not pulled, so this run describes an older main: ' + behindNames.join(', '));
@@ -694,7 +792,7 @@ async function main() {
   if (unmanaged.length) {
     console.log('checkup: ' + unmanaged.length + ' repo(s) have no baseline entry, so nothing is known debt there');
   }
-  return freshCount ? 1 : 0;
+  return freshCount + policyCount ? 1 : 0;
 }
 
 process.exit(await main());

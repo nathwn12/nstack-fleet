@@ -57,12 +57,16 @@ function gateJson(dir, ...args) {
   }
 }
 
-function mirrorJson(bin, cwd, dir, ...args) {
+function mirrorRun(bin, cwd, dir, ...args) {
   try {
-    return JSON.parse(node([bin, dir, '--json', ...args], cwd));
+    return { status: 0, out: node([bin, dir, ...args], cwd) };
   } catch (err) {
-    return JSON.parse(String(err.stdout || ''));
+    return { status: err.status, out: String(err.stdout || '') };
   }
+}
+
+function mirrorJson(bin, cwd, dir, ...args) {
+  return JSON.parse(mirrorRun(bin, cwd, dir, '--json', ...args).out);
 }
 
 function gateText(dir, ...args) {
@@ -156,6 +160,100 @@ try {
     git(mirror, 'checkout', '-q', '--detach', 'HEAD');
     const detached = mirrorJson(join(mirror, 'bin', 'checkup.mjs'), mirror, loud, '--only', 'typos');
     if (detached.fleetSha !== sha) throw new Error('detached stamp was ' + detached.fleetSha);
+  });
+
+  const exclMirror = join(root, 'gate-exclusions');
+  mkdirSync(exclMirror, { recursive: true });
+  cpSync(join(FLEET, 'bin'), join(exclMirror, 'bin'), { recursive: true });
+  cpSync(join(FLEET, 'policy'), join(exclMirror, 'policy'), { recursive: true });
+  cpSync(join(FLEET, 'baseline.json'), join(exclMirror, 'baseline.json'));
+  writeFileSync(join(exclMirror, 'bin', 'checks', 'zz-exclude-probe.mjs'),
+    "export default { name: 'exclude-probe', tier: 'fast', advisory: true, portable: true, "
+    + "detect: () => true, run: (repo, d, ctx) => ({ ok: false, ms: 0, out: JSON.stringify({ "
+    + "tracked: ctx.tracked, included: ctx.included, excludedCount: ctx.excludedCount }) }) };\n", 'utf8');
+  const exclMap = JSON.parse(readFileSync(join(exclMirror, 'policy', 'excludes.json'), 'utf8'));
+  exclMap['excl-central'] = { paths: ['vendor'] };
+  exclMap['excl-merged'] = { paths: ['vendor'] };
+  writeFileSync(join(exclMirror, 'policy', 'excludes.json'), JSON.stringify(exclMap, null, 2) + '\n', 'utf8');
+  const exclFixture = (name, local) => {
+    const dir = repo(root, name);
+    for (const rel of ['vendor/a.txt', 'fixtures/b.txt', 'src/c.txt']) {
+      const full = join(dir, rel);
+      mkdirSync(join(full, '..'), { recursive: true });
+      writeFileSync(full, rel + '\n', 'utf8');
+    }
+    if (local) writeFileSync(join(dir, '.fleet.json'), JSON.stringify({ excludes: local }) + '\n', 'utf8');
+    git(dir, 'add', '-A');
+    return dir;
+  };
+  const probeRun = (dir, ...extra) => mirrorRun(join(exclMirror, 'bin', 'checkup.mjs'), exclMirror, dir, '--only', 'exclude-probe', ...extra);
+  const probe = (dir) => {
+    const j = mirrorJson(join(exclMirror, 'bin', 'checkup.mjs'), exclMirror, dir, '--only', 'exclude-probe');
+    const r = j.report[0];
+    const c = r.checks.find((x) => x.name === 'exclude-probe');
+    if (!c) throw new Error('no exclude-probe check: ' + JSON.stringify(r.checks));
+    return { report: r, view: JSON.parse(c.out) };
+  };
+
+  const reason = 'contract fixtures carry malformed bytes on purpose';
+
+  check('a central exclusion reaches a new check through ctx.included', () => {
+    const { view, report } = probe(exclFixture('excl-central'));
+    if (!view.tracked.includes('vendor/a.txt')) throw new Error('tracked lost the excluded path');
+    if (view.included.includes('vendor/a.txt')) throw new Error('central exclusion not applied');
+    if (view.excludedCount !== 1) throw new Error('excludedCount was ' + view.excludedCount);
+    if (report.excludedLabel !== 'excluded 1 paths (local 0, central 1)') throw new Error('label was ' + report.excludedLabel);
+  });
+
+  check('a valid {path, reason} local exclusion reaches a new check', () => {
+    const { view, report } = probe(exclFixture('excl-local', [{ path: 'fixtures', reason }]));
+    if (view.included.includes('fixtures/b.txt')) throw new Error('local exclusion not applied');
+    if (view.excludedCount !== 1) throw new Error('excludedCount was ' + view.excludedCount);
+    if (report.excludedLabel !== 'excluded 1 paths (local 1, central 0)') throw new Error('label was ' + report.excludedLabel);
+  });
+
+  check('a bare string exclusion is a policy error that fails the repo', () => {
+    const dir = exclFixture('excl-bare', [
+      { path: 'vendor', reason }, { path: 'src', reason }, 'fixtures',
+    ]);
+    const j = mirrorJson(join(exclMirror, 'bin', 'checkup.mjs'), exclMirror, dir, '--only', 'exclude-probe', '--json');
+    const message = 'invalid .fleet.json: excludes[2] has no reason';
+    if (!j.report[0].policyErrors.includes(message)) throw new Error('json policyErrors: ' + JSON.stringify(j.report[0].policyErrors));
+    if (j.report[0].ok !== false) throw new Error('repo still ok');
+    const r = probeRun(dir);
+    if (r.status !== 1) throw new Error('exit was ' + r.status);
+    if (!r.out.includes(message)) throw new Error('row omitted the policy error: ' + r.out.slice(0, 400));
+  });
+
+  check('a stale local exclusion is noted but does not fail the repo', () => {
+    const dir = exclFixture('excl-stale', [{ path: 'fixtures/old', reason }]);
+    const j = mirrorJson(join(exclMirror, 'bin', 'checkup.mjs'), exclMirror, dir, '--only', 'exclude-probe', '--json');
+    if (!j.report[0].staleExcludes.includes('fixtures/old')) throw new Error('stale not in json: ' + JSON.stringify(j.report[0].staleExcludes));
+    const r = probeRun(dir);
+    if (r.status !== 0) throw new Error('stale exclusion failed the repo with ' + r.status);
+    if (!r.out.includes('excluded 0 paths (local: 1 declared, 0 matched): fixtures/old')) {
+      throw new Error('stale note missing: ' + r.out.slice(0, 400));
+    }
+  });
+
+  check('central and local exclusions merge and both counts are visible', () => {
+    const dir = exclFixture('excl-merged', [{ path: 'fixtures', reason }]);
+    const { view, report } = probe(dir);
+    if (view.included.some((p) => p.startsWith('vendor/') || p.startsWith('fixtures/'))) {
+      throw new Error('merge missed a path: ' + JSON.stringify(view.included));
+    }
+    if (view.excludedCount !== 2) throw new Error('excludedCount was ' + view.excludedCount);
+    if (report.excludedLabel !== 'excluded 2 paths (local 1, central 1)') throw new Error('label was ' + report.excludedLabel);
+    const text = probeRun(dir).out;
+    if (!text.includes('excluded 2 paths (local 1, central 1)')) throw new Error('no row count: ' + text.slice(0, 400));
+  });
+
+  check('a repo with neither keeps ctx.included equal to ctx.tracked', () => {
+    const { view, report } = probe(exclFixture('excl-none'));
+    if (JSON.stringify(view.included) !== JSON.stringify(view.tracked)) throw new Error('included differs from tracked');
+    if (view.excludedCount !== 0) throw new Error('excludedCount was ' + view.excludedCount);
+    if (report.excludedLabel !== '') throw new Error('label was ' + report.excludedLabel);
+    if (probeRun(exclFixture('excl-none')).out.includes('excluded ')) throw new Error('row printed an empty exclusion count');
   });
 
   check('a baseline key with no repo is reported stale from a copied gate', () => {
