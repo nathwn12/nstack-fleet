@@ -87,6 +87,11 @@ try {
     const r = await mod.run(root, { powershell: true }, { tracked: ['bad.ps1'], run: () => { throw new Error('boom'); } });
     if (!r.ok || !/^check error: boom/.test(r.out)) throw new Error('bad error boundary: ' + JSON.stringify(r));
   });
+
+  await check('ctx.included overrides ctx.tracked', async () => {
+    const r = await mod.run(root, { powershell: true }, { tracked: ['bad.ps1'], included: ['good.ps1'] });
+    if (!r.ok) throw new Error('included was ignored: ' + r.out);
+  });
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

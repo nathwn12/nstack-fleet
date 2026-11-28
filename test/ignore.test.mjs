@@ -22,7 +22,7 @@ function commit(dir) {
   git(dir, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'fixture');
 }
 function ctx() {
-  return { tracked: [], run: (cmd, args, opts) => {
+  return { run: (cmd, args, opts) => {
     const res = spawnSync(cmd, args, { cwd: opts?.cwd, encoding: 'utf8', windowsHide: true });
     if (res.error && res.error.code === 'ENOENT') return { ok: true, out: 'skipped: ' + cmd + ' not on PATH' };
     if (res.error) return { ok: false, out: String(res.error.message) };
@@ -74,6 +74,11 @@ try {
   await check('a broken ctx.run returns a check error instead of throwing', async () => {
     const r = await mod.run(clean, {}, { run: () => { throw new Error('boom'); } });
     if (!r.ok || !/^check error: boom/.test(r.out)) throw new Error('bad error boundary: ' + JSON.stringify(r));
+  });
+
+  await check('an excluded path with an ignored file still fails: ignore reads full tracked', async () => {
+    const r = await mod.run(dirty, {}, { tracked: ['dist/bundle.js'], included: ['README.md'] });
+    if (r.ok || !/dist\/bundle\.js/.test(r.out)) throw new Error('excluded ignored file was hidden: ' + JSON.stringify(r));
   });
 } finally {
   rmSync(root, { recursive: true, force: true });

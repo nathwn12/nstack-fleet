@@ -77,6 +77,7 @@ async function check(repo, c) {
   const out = typeof r.out === 'string' ? r.out : '';
   if (r.skipped || /^skipped:/.test(out.trim())) return { ok: true, out: out.trim() || 'skipped: git not on PATH' };
   if (r.ok === false) return { ok: false, out: 'git ls-tree: ' + (out.split(/\r?\n/)[0] || 'failed') };
+  const allowed = Array.isArray(c.tracked) ? new Set(c.tracked) : null;
   const lfs = lfsPatterns(repo);
   const rows = [];
   for (const line of out.split(/\r?\n/)) {
@@ -85,6 +86,7 @@ async function check(repo, c) {
     const size = Number(m[1]);
     const file = m[2];
     if (size < NOTE) continue;
+    if (allowed && !allowed.has(file)) continue;
     if (isLfsPath(file, lfs)) continue;
     rows.push({ file, size });
   }

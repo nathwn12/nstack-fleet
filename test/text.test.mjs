@@ -191,6 +191,37 @@ try {
     const r = await mod.run(noAttrRepo, {}, ctx(noAttrRepo, ['sample.pflx']));
     if (!r.ok || !/skipped 1 binary file/.test(r.out)) throw new Error('heuristic failed: ' + JSON.stringify(r));
   });
+
+  for (const [name, ext] of [['sln-bom', 'sln'], ['csproj-bom', 'csproj'], ['cs-bom', 'cs'], ['app-config-bom', 'config'], ['settings-bom', 'settings'], ['app-manifest-bom', 'manifest']]) {
+    writeFileSync(join(root, name + '.' + ext), Buffer.concat([Buffer.from([0xEF, 0xBB, 0xBF]), Buffer.from('content\n', 'utf8')]));
+  }
+  await check('Visual Studio/MSBuild files may carry a UTF-8 BOM', async () => {
+    for (const [name, ext] of [['sln-bom', 'sln'], ['csproj-bom', 'csproj'], ['cs-bom', 'cs'], ['app-config-bom', 'config'], ['settings-bom', 'settings'], ['app-manifest-bom', 'manifest']]) {
+      const r = await verdict(root, name + '.' + ext);
+      if (!r.ok) throw new Error(ext + ' BOM failed: ' + r.out);
+    }
+  });
+
+  writeFileSync(join(root, 'bom-free.cs'), 'namespace Sample;\n', 'utf8');
+  await check('a BOM-free C# source still passes', async () => {
+    const r = await verdict(root, 'bom-free.cs');
+    if (!r.ok) throw new Error('BOM-free C# failed: ' + r.out);
+  });
+
+  for (const [name, ext] of [['json-bom', 'json'], ['ts-bom', 'ts']]) {
+    writeFileSync(join(root, name + '.' + ext), Buffer.concat([Buffer.from([0xEF, 0xBB, 0xBF]), Buffer.from('{}\n', 'utf8')]));
+  }
+  await check('a UTF-8 BOM in JSON and TypeScript still fails', async () => {
+    for (const [name, ext] of [['json-bom', 'json'], ['ts-bom', 'ts']]) {
+      const r = await verdict(root, name + '.' + ext);
+      if (r.ok || !/UTF-8 BOM/.test(r.out)) throw new Error(ext + ' BOM missed: ' + r.out);
+    }
+  });
+
+  await check('ctx.included overrides ctx.tracked', async () => {
+    const r = await mod.run(root, {}, { tracked: ['bom.txt'], included: ['clean.txt'] });
+    if (!r.ok) throw new Error('included was ignored: ' + r.out);
+  });
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

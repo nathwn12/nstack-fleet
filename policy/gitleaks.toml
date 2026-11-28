@@ -58,3 +58,16 @@ id = "generic-api-key"
     paths = ['''(^|/)manifest\.json$''']
     regexTarget = "line"
     regexes = ['''"key"\s*:''']
+
+  # Synthetic fixtures in test paths use these exact placeholder values (including a cookie fixture), never real credentials.
+    [[rules.allowlists]]
+    description = "Synthetic values in test paths"
+    condition = "AND"
+    paths = ['''(^|/)(tests?|__tests__|spec|fixtures)/|(^|/)[^/]*\.(test|spec)\.[^/]+$''']
+    regexes = ['''^(abcdef1234567890|jkl012mno345|test|dummy|placeholder|example)$''']
+
+# Published Innertube WEB_REMIX client key; scoped to an exact YT_KEY/INNERTUBE assignment line, never the AIza prefix.
+[[allowlists]]
+description = "Published Innertube WEB_REMIX client key"
+regexTarget = "line"
+regexes = ['''(YT_KEY|INNERTUBE)[^\n]*AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30''']

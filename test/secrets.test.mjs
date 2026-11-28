@@ -188,6 +188,51 @@ try {
     if (/skipped:/.test(r.out)) { console.log('  skip  gitleaks not on PATH'); return; }
     if (r.ok || !/src\/config\.ts:1 generic-api-key/.test(r.out)) throw new Error('non-manifest key missed: ' + JSON.stringify(r));
   });
+
+  const YT_KEY = ['AIzaSy', 'C9XL3Zj', 'WddXya6X', '74dJoCTL', '-WEYFDNX', '30'].join('');
+  const OTHER_YT = 'AIzaSy' + Array.from({ length: 33 }, (_, i) => String.fromCharCode(i % 2 ? 97 + (i * 7) % 26 : 65 + (i * 11) % 26)).join('');
+  const ytAllowed = fixture(root, 'yt-allowed', { 'backend.py': 'YT_KEY = "' + YT_KEY + '"\n' });
+  const ytOther = fixture(root, 'yt-other', { 'backend.py': 'YT_KEY = "' + OTHER_YT + '"\n' });
+  const SYNTHETIC = ['abcdef12', '34567890'].join('');
+  const synthAllowed = fixture(root, 'synthetic-allowed', { 'src/npm-readme.test.mjs': "const secret = check({ md: 'api_key: " + SYNTHETIC + "' });\n" });
+  const synthRandom = fixture(root, 'synthetic-random', { 'src/npm-readme.test.mjs': "const secret = check({ md: 'api_key: " + RANDOM_HEX + "' });\n" });
+  const synthPath = fixture(root, 'synthetic-path', { 'src/config.js': "const secret = check({ md: 'api_key: " + SYNTHETIC + "' });\n" });
+
+  await check('the published YT_KEY value is allowlisted', async () => {
+    const r = await mod.run(ytAllowed, {}, ctx(['backend.py']));
+    if (/skipped:/.test(r.out)) { console.log('  skip  gitleaks not on PATH'); return; }
+    if (!r.ok) throw new Error('YT_KEY failed: ' + r.out);
+  });
+
+  await check('a different AIzaSy value in backend.py still fails', async () => {
+    const r = await mod.run(ytOther, {}, ctx(['backend.py']));
+    if (/skipped:/.test(r.out)) { console.log('  skip  gitleaks not on PATH'); return; }
+    if (r.ok) throw new Error('different AIza key passed: ' + r.out);
+  });
+
+  await check('a synthetic value in a test path is allowlisted', async () => {
+    const r = await mod.run(synthAllowed, {}, ctx(['src/npm-readme.test.mjs']));
+    if (/skipped:/.test(r.out)) { console.log('  skip  gitleaks not on PATH'); return; }
+    if (!r.ok) throw new Error('synthetic fixture failed: ' + r.out);
+  });
+
+  await check('a high-entropy hex in the same test file still fails', async () => {
+    const r = await mod.run(synthRandom, {}, ctx(['src/npm-readme.test.mjs']));
+    if (/skipped:/.test(r.out)) { console.log('  skip  gitleaks not on PATH'); return; }
+    if (r.ok) throw new Error('random hex in test passed: ' + r.out);
+  });
+
+  await check('the synthetic value outside a test path still fails', async () => {
+    const r = await mod.run(synthPath, {}, ctx(['src/config.js']));
+    if (/skipped:/.test(r.out)) { console.log('  skip  gitleaks not on PATH'); return; }
+    if (r.ok) throw new Error('synthetic value outside tests passed: ' + r.out);
+  });
+
+  await check('ctx.included overrides ctx.tracked', async () => {
+    const r = await mod.run(withSecret, {}, { tracked: ['src/app.py'], included: ['tests/fixtures/key.txt'] });
+    if (/skipped:/.test(r.out)) { console.log('  skip  gitleaks not on PATH'); return; }
+    if (!r.ok) throw new Error('included was ignored: ' + r.out);
+  });
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

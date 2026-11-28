@@ -15,7 +15,13 @@ const BINARY = new Set([
   'exe', 'dll', 'node', 'wasm', 'woff', 'woff2', 'ttf', 'otf',
   'mp3', 'wav', 'ogg', 'mp4', 'webm', 'pdb',
 ]);
-const POWERSHELL = new Set(['ps1', 'psm1', 'psd1']);
+// Visual Studio/MSBuild write a BOM in these file families by design; older
+// csc needs it for non-ASCII, and stripping it is undone on the next save.
+const BOM_OK = new Set([
+  'sln', 'csproj', 'props', 'targets', 'vcxproj', 'resx', 'cs',
+  'config', 'settings', 'manifest',
+  'ps1', 'psm1', 'psd1',
+]);
 // Ordered so a shorter match never splits a longer one (text-guard.mjs).
 const MOJIBAKE = [
   { pattern: /\u00E2\u20AC\u2122/g, label: '\\u00E2\\u20AC\\u2122' },
@@ -53,6 +59,7 @@ function settings(ctx) {
   const c = ctx && typeof ctx === 'object' ? ctx : {};
   return {
     run: typeof c.run === 'function' ? c.run.bind(c) : builtInRun,
+    included: c.included,
     tracked: c.tracked,
     slow: Boolean(c.slow),
     policy: c.policy || POLICY,
@@ -62,6 +69,7 @@ function settings(ctx) {
 // The registry supplies ctx.tracked; before it does, ask git once. A failed
 // listing is an empty repo view, never a thrown TypeError.
 async function trackedList(repo, c) {
+  if (Array.isArray(c.included)) return c.included;
   if (Array.isArray(c.tracked)) return c.tracked;
   const r = (await c.run('git', ['ls-files', '-z'], { cwd: repo })) || {};
   if (r.ok === false || typeof r.out !== 'string' || /^skipped:/.test(r.out.trim())) return [];
@@ -140,8 +148,8 @@ function inspect(rel, buf) {
   const found = [];
   const add = (index, reason) => found.push({ line: locate(starts, index), reason });
 
-  if (buf.length >= 3 && buf[0] === 0xEF && buf[1] === 0xBB && buf[2] === 0xBF && !POWERSHELL.has(e)) {
-    add(0, 'UTF-8 BOM (PowerShell files need it, other text files must not have it)');
+  if (buf.length >= 3 && buf[0] === 0xEF && buf[1] === 0xBB && buf[2] === 0xBF && !BOM_OK.has(e)) {
+    add(0, 'UTF-8 BOM (only Visual Studio/MSBuild and PowerShell sources may carry one)');
   }
   const nul = buf.indexOf(0, Math.min(8000, buf.length));
   if (nul >= 0) add(nul, 'NUL byte in text file at byte ' + nul);

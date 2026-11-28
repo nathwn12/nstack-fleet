@@ -27,6 +27,7 @@ function settings(ctx) {
   const c = ctx && typeof ctx === 'object' ? ctx : {};
   return {
     run: typeof c.run === 'function' ? c.run.bind(c) : builtInRun,
+    included: c.included,
     tracked: c.tracked,
     slow: Boolean(c.slow),
     policy: c.policy || POLICY,
@@ -37,6 +38,7 @@ function settings(ctx) {
 // The registry supplies ctx.tracked; until it does, ask git once. A failed
 // listing is an empty repo view, never a thrown TypeError.
 async function trackedList(repo, c) {
+  if (Array.isArray(c.included)) return c.included;
   if (Array.isArray(c.tracked)) return c.tracked;
   const r = (await c.run('git', ['ls-files', '-z'], { cwd: repo })) || {};
   if (r.ok === false || typeof r.out !== 'string' || /^skipped:/.test(r.out.trim())) return [];

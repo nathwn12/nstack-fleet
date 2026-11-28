@@ -40,9 +40,11 @@ async function check(repo, c) {
   const out = typeof r.out === 'string' ? r.out : '';
   if (r.skipped || /^skipped:/.test(out.trim())) return { ok: true, out: out.trim() || 'skipped: git not on PATH' };
   if (r.ok === false) return { ok: false, out: 'git ls-files: ' + (out.split(/\r?\n/)[0] || 'failed') };
+  const allowed = Array.isArray(c.tracked) ? new Set(c.tracked) : null;
   const hits = out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).sort();
-  if (!hits.length) return { ok: true, out: '' };
-  return { ok: false, out: cap(hits.map((f) => f + ': tracked but ignored by .gitignore')).join('\n') };
+  const scoped = allowed ? hits.filter((f) => allowed.has(f)) : hits;
+  if (!scoped.length) return { ok: true, out: '' };
+  return { ok: false, out: cap(scoped.map((f) => f + ': tracked but ignored by .gitignore')).join('\n') };
 }
 
 export default {

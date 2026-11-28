@@ -25,7 +25,7 @@ function initRepo(dir) {
   git(dir, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'fixture');
 }
 function ctx() {
-  return { tracked: [], run: (cmd, args, opts) => {
+  return { run: (cmd, args, opts) => {
     const res = spawnSync(cmd, args, { cwd: opts?.cwd, encoding: 'utf8', windowsHide: true });
     if (res.error && res.error.code === 'ENOENT') return { ok: true, out: 'skipped: ' + cmd + ' not on PATH' };
     if (res.error) return { ok: false, out: String(res.error.message) };
@@ -97,6 +97,11 @@ try {
   await check('a broken ctx.run returns a check error instead of throwing', async () => {
     const r = await mod.run(clean, {}, { run: () => { throw new Error('boom'); } });
     if (!r.ok || !/^check error: boom/.test(r.out)) throw new Error('bad error boundary: ' + JSON.stringify(r));
+  });
+
+  await check('an excluded path with a 25 MB blob still fails: blob reads full tracked', async () => {
+    const r = await mod.run(huge, {}, { tracked: ['oversized.dat'], included: ['README.md'] });
+    if (r.ok || !/oversized\.dat/.test(r.out)) throw new Error('excluded blob was hidden: ' + JSON.stringify(r));
   });
 } finally {
   rmSync(root, { recursive: true, force: true });
