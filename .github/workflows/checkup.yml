@@ -35,7 +35,7 @@ jobs:
         with:
           node-version: 22
 
-      - name: Install native checkers
+      - name: Install typos
         uses: taiki-e/install-action@v2
         with:
           tool: typos
@@ -43,9 +43,9 @@ jobs:
       - name: Install actionlint
         run: |
           bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
-          echo "C:\Users\nathan" >> ""
+          echo "$PWD" >> "$GITHUB_PATH"
 
-      - name: Install Python checker
+      - name: Install Python checkers
         run: pip install --quiet ruff zizmor
 
       - name: Install node checkers
@@ -53,4 +53,3 @@ jobs:
 
       - name: Run checkup
         run: node .fleet/bin/checkup.mjs . --json
-
