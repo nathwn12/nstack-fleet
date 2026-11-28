@@ -88,6 +88,11 @@ try {
   });
 
   // The defect that blocked puppet #66: GitHub writes this ref itself.
+  // A squash merge appends the PR number; that suffix must not fail the gate.
+  check('accepts a squash-merged subject with its PR number', () => {
+    commitLint('--subject', 'fix(ci): give the workflow the permissions it needs and nothing more (#19)');
+  });
+
   check('accepts the synthetic PR merge ref', () => {
     commitLint('--subject', 'Merge 16af1d54c0ffee11 into 23d3c857ab12cd34');
   });

@@ -79,7 +79,11 @@ export function lintMessage(raw, options) {
     if (PAST_TENSE[0].test(lastWord)) problems.push(PAST_TENSE[1]);
   }
 
-  if (header.length > MAX_HEADER) problems.push('header is ' + header.length + ' characters; keep it under ' + MAX_HEADER);
+  // A squash merge appends " (#123)" to the pull request's title. That suffix is
+  // machine-written, so it must not be what pushes an acceptable subject over the
+  // limit — otherwise a merge lands a commit its own gate rejects.
+  const measured = header.replace(/ \(#\d+\)$/, '');
+  if (measured.length > MAX_HEADER) problems.push('header is ' + measured.length + ' characters; keep it under ' + MAX_HEADER);
 
   for (const entry of NARRATION) {
     if (entry[0].test(header)) problems.push(entry[1]);
