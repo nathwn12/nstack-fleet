@@ -37,6 +37,11 @@ point at one.
 message) would fix it, but earlier attempts were unstable across tool versions -
 that instability is the thing to solve first.
 
+**Cost, measured:** on 2026-11-28 the `known` count for gladius fell 14 to 5 and
+was attributed to the version pinning. It was not: commit `dacfca1` cleared the
+markdown, actionlint and zizmor findings in that window. A count that moves has
+no cause until the commits and the tools are separated.
+
 ## 4. Tool versions drifted between the runner and the machine
 
 CI installed whatever was newest; the workstation had pinned versions. A runner
