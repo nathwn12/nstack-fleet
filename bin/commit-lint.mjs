@@ -20,6 +20,9 @@ const MAX_BODY_LINE = 100;
 
 const GENERATED = [
   /^Merge (pull request|branch|remote-tracking branch|tag)\b/i,
+  // GitHub's PR merge ref: git writes this, no author is behind it. Without
+  // this, every pull request fails the commit check on a message no person wrote.
+  /^Merge [0-9a-f]{7,40} into [0-9a-f]{7,40}$/i,
   /^Revert\b/,
   /^fixup! /,
   /^squash! /,
