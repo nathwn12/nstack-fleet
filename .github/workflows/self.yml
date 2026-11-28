@@ -1,0 +1,90 @@
+name: self
+
+# The fleet gates itself. Every pin comes from policy/tools.json in this
+# checkout - the same file CI reads from .fleet for caller repositories - so a
+# PR cannot pass here with tool versions the published workflow would reject.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Run the gate self-test
+        run: node test/run.mjs
+
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Read the tool pins
+        # No literals: the workstation doctor and this job read the one file.
+        run: |
+          node -e '
+            const fs = require("fs");
+            const pins = JSON.parse(fs.readFileSync("policy/tools.json", "utf8"));
+            for (const name of ["actionlint", "ruff", "zizmor", "typos", "shellcheck"]) {
+              console.log(name.toUpperCase() + "_VERSION=" + pins[name]);
+            }
+          ' >> "$GITHUB_ENV"
+
+      - name: Install typos
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+        with:
+          tool: typos@${{ env.TYPOS_VERSION }}
+
+      - name: Install shellcheck
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+        with:
+          tool: shellcheck@${{ env.SHELLCHECK_VERSION }}
+
+      - name: Install actionlint
+        run: |
+          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash) "${ACTIONLINT_VERSION}"
+          echo "$PWD" >> "$GITHUB_PATH"
+
+      - name: Install Python checkers
+        run: pip install --quiet "ruff==${RUFF_VERSION}" "zizmor==${ZIZMOR_VERSION}"
+
+      - name: Install node checkers
+        run: |
+          npm ci --prefix .github/ci --silent --no-audit --no-fund
+          echo "$PWD/.github/ci/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: Run the gate on this repository
+        run: node bin/checkup.mjs . --here
+
+  dispatch-smoke:
+    # Manual only: exercise the exact published caller path, including the
+    # manifest checkout and the workflow_call input, on the tracked main ref.
+    if: github.event_name == 'workflow_dispatch'
+    uses: nathwn12/nstack-fleet/.github/workflows/checkup.yml@main
+    with:
+      strict: false

@@ -12,13 +12,10 @@ permissions:
   contents: read
 
 # Pinned so a runner image update cannot invent a finding the machine never sees.
-# Bump these, the typos pin below and .github/ci/package.json together,
-# or the two gates drift apart. `with:` inputs take literals, not ${VAR}.
-env:
-  ACTIONLINT_VERSION: 1.7.12
-  RUFF_VERSION: 0.17.6
-  ZIZMOR_VERSION: 1.33.1
-
+# Bump policy/tools.json, the typos pin and .github/ci/package.json together,
+# or the two gates drift apart. `with:` inputs take literals, not ${VAR}:
+# the first step exports the pins and each install step reads them with the
+# ${{ env.X }} expression GitHub resolves before the action sees the input.
 jobs:
   checkup:
     runs-on: ubuntu-latest
@@ -37,6 +34,20 @@ jobs:
           path: .fleet
           persist-credentials: false
 
+      - name: Read the tool pins
+        # One source of truth: the workstation doctor reads the same file. Plain
+        # ${VAR} is shell syntax and never reaches a `with:` input (that produced
+        # the "semver operators are not supported" failure on a caller repo), so
+        # export through $GITHUB_ENV and interpolate with ${{ env.X }} below.
+        run: |
+          node -e '
+            const fs = require("fs");
+            const pins = JSON.parse(fs.readFileSync(".fleet/policy/tools.json", "utf8"));
+            for (const name of ["actionlint", "ruff", "zizmor", "typos", "shellcheck"]) {
+              console.log(name.toUpperCase() + "_VERSION=" + pins[name]);
+            }
+          ' >> "$GITHUB_ENV"
+
       - name: Set up Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -45,7 +56,14 @@ jobs:
       - name: Install typos
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
         with:
-          tool: typos@1.52.2
+          tool: typos@${{ env.TYPOS_VERSION }}
+
+      - name: Install shellcheck
+        # actionlint hides shell findings while -shellcheck= is passed. Pinning
+        # shellcheck here makes it safe to drop that flag in bin/checkup.mjs.
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+        with:
+          tool: shellcheck@${{ env.SHELLCHECK_VERSION }}
 
       - name: Install actionlint
         run: |
