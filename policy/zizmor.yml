@@ -1,0 +1,10 @@
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "*": ref-pin
+  excessive-permissions: {}
+  template-injection: {}
+  artifact-poisoning: {}
+  dangerous-triggers: {}
+  self-hosted-runner: {}

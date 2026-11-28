@@ -1,0 +1,61 @@
+# House spell gate. Extend the word list here, never in a repo.
+[files]
+extend-exclude = [
+  "node_modules", "dist", "build", "target", "vendor", "*.lock", "package-lock.json",
+  "*.min.js", "*.snap", "**/*.svg", "**/*.ico", "**/*.png",
+]
+
+[default]
+# Code identifiers are not prose: ALL_CAPS, CamelCase and kebab-case are never
+# spellings, so a typo check on them produces noise instead of signal.
+extend-ignore-identifiers-re = [
+  "[A-Z]{2,}",
+  "[A-Z][a-z]+[A-Z].*",
+  "[a-z]+[-_][a-z]+",
+]
+extend-ignore-re = [
+  "(?i)0x[0-9a-f]+",
+  "\\b[a-z]+[A-Z][a-z]+\\b",
+]
+
+[default.extend-words]
+opencode = "opencode"
+nstack = "nstack"
+nathwn12 = "nathwn12"
+tauri = "tauri"
+vite = "vite"
+biome = "biome"
+oxlint = "oxlint"
+tsgo = "tsgo"
+lychee = "lychee"
+zizmor = "zizmor"
+lefthook = "lefthook"
+codebase = "codebase"
+unparseable = "unparseable"
+sandbox = "sandbox"
+resvg = "resvg"
+webview = "webview"
+nodrag = "nodrag"
+clippy = "clippy"
+rustdoc = "rustdoc"
+miette = "miette"
+serde = "serde"
+tokio = "tokio"
+guid = "guid"
+guids = "guids"
+etw = "etw"
+mhw = "mhw"
+ls = "ls"
+db = "db"
+ba = "ba"
+hdr = "hdr"
+nd = "nd"
+sdr = "sdr"
+pz = "pz"
+hwnd = "hwnd"
+dwm = "dwm"
+wnd = "wnd"
+mpv = "mpv"
+vencord = "vencord"
+a11y = "a11y"
+throp = "throp"

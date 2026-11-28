@@ -1,0 +1,19 @@
+# House Python gate. One policy, every repo.
+line-length = 100
+target-version = "py312"
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "C4", "PIE", "PT", "RET", "ARG", "T20", "N"]
+ignore = ["E501", "B008", "RUF001", "RUF002", "RUF003", "SIM108", "N803", "N806", "ARG002"]
+
+[lint.per-file-ignores]
+"tests/**" = ["S101", "ARG001", "ARG002", "PT011"]
+"**/tests/**" = ["S101", "ARG001", "ARG002", "PT011"]
+
+[lint.isort]
+known-first-party = []
+
+[format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "auto"

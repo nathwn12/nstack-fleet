@@ -1,0 +1,51 @@
+name: checkup
+
+on:
+  workflow_call:
+    inputs:
+      strict:
+        description: Fail on any finding, not only new ones
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  checkup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check out the fleet policy
+        uses: actions/checkout@v4
+        with:
+          repository: nathwn12/nstack-fleet
+          path: .fleet
+          sparse-checkout: |
+            bin
+            policy
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install native checkers
+        uses: taiki-e/install-action@v2
+        with:
+          tool: typos,actionlint,zizmor
+
+      - name: Install Python checker
+        run: pip install --quiet ruff
+
+      - name: Install node checkers
+        run: npm install --global --silent markdownlint-cli2 oxlint publint @biomejs/biome
+
+      - name: Run checkup
+        run: node .fleet/bin/checkup.mjs . --json
+

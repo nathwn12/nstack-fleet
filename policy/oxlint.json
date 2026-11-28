@@ -1,0 +1,20 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn",
+    "perf": "warn"
+  },
+  "rules": {
+    "no-unused-vars": "warn",
+    "no-console": "off",
+    "eqeqeq": "error",
+    "no-var": "error",
+    "prefer-const": "warn",
+    "no-debugger": "error",
+    "no-await-in-loop": "off",
+    "unicorn/prefer-node-protocol": "off"
+  },
+  "ignorePatterns": ["dist", "build", "node_modules", "target", "**/*.min.js", "**/*.d.ts"],
+  "env": { "node": true, "browser": true, "es2024": true }
+}
