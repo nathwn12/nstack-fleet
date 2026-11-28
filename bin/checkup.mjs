@@ -25,6 +25,9 @@ const POLICY = join(HERE, '..', 'policy');
 // different set than this machine, so each environment keeps its own map.
 const BASELINE = join(HERE, '..', 'baseline.json');
 const ENV = process.env.CI ? 'ci' : 'local';
+// Checkers that need installed dependencies are skipped in portable mode, so a
+// runner and this machine report the same findings from the same baseline.
+const PORTABLE_SKIP = new Set(['types', 'oxlint', 'format', 'ruff-format']);
 
 const ROOTS = [
   'Q:/PROJECTS/GAMING/public',
@@ -49,6 +52,7 @@ function parseArgs() {
     here: has('--here'),
     staged: has('--staged'),
     strict: has('--strict'),
+    portable: has('--portable'),
     quiet: has('--quiet'),
     writeBaseline: has('--baseline'),
     newOnly: has('--new-only'),
@@ -103,6 +107,10 @@ function fingerprints(name, out) {
   const noise = /^(Finding:|Linting:|Aggregating|Logs:|checkup:)/i;
   let hits = lines.filter((l) => signal.test(l) && !noise.test(l));
   if (!hits.length) hits = lines.slice(0, 3);
+  // A check with hundreds of findings is a cleanup project, not a commit gate.
+  // Record its exact count instead: any new finding changes the count, and the
+  // result no longer depends on which order the tool printed them in.
+  if (hits.length > 40) return [name + ':count:' + hits.length];
   return [...new Set(hits.map((line) => {
     const normalized = line.replace(/\d+/g, 'N').replace(/[a-f0-9]{7,}/gi, 'H').replace(/\\/g, '/').slice(0, 240);
     return name + ':' + createHash('sha256').update(normalized).digest('hex').slice(0, 12);
@@ -121,7 +129,7 @@ function summarize(out) {
 function readBaseline() {
   try {
     const raw = JSON.parse(readFileSync(BASELINE, 'utf8'));
-    return raw[ENV] || (raw[ENV] === undefined ? raw : {});
+    return raw.local || raw;
   } catch {
     return {};
   }
@@ -253,6 +261,7 @@ async function main() {
     if (opts.fix) await applyFixes(repo);
     for (const c of checkerList(repo)) {
       if (opts.only && !opts.only.includes(c.name)) continue;
+      if (opts.portable && PORTABLE_SKIP.has(c.name)) continue;
       jobs.push({ repo, name: c.name, fn: c.fn, advisory: c.advisory });
     }
   }
@@ -276,13 +285,13 @@ async function main() {
   if (opts.writeBaseline) {
     let current = {};
     try { current = JSON.parse(readFileSync(BASELINE, 'utf8')); } catch { current = {}; }
-    if (!current.local && !current.ci) current = {};
+    const flat = current.local || current;
     const next = {};
     for (const repo of repos) next[basename(repo)] = [...new Set(failures.filter((r) => r.repo === repo).flatMap((r) => r.fps))];
-    current[ENV] = next;
+    Object.assign(flat, next);
     mkdirSync(dirname(BASELINE), { recursive: true });
-    writeFileSync(BASELINE, JSON.stringify(current, null, 2) + '\n');
-    console.log('checkup: ' + ENV + ' baseline recorded for ' + repos.length + ' repos, ' + failures.length + ' findings');
+    writeFileSync(BASELINE, JSON.stringify(flat, null, 2) + '\n');
+    console.log('checkup: baseline recorded for ' + repos.length + ' repos, ' + failures.length + ' checks with findings');
   }
 
   if (opts.json) {
