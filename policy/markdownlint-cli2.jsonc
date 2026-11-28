@@ -20,5 +20,5 @@
     "MD044": false
   },
   "globs": ["**/*.md"],
-  "ignores": ["**/node_modules/**", "**/CHANGELOG.md", "**/dist/**", "**/target/**", "**/.github/**"]
+  "ignores": ["**/node_modules/**", "**/CHANGELOG.md", "**/dist/**", "**/target/**", "**/.github/**", "**/third_party/**", "**/vendor/**"]
 }
