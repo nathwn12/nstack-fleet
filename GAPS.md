@@ -12,7 +12,12 @@ production going red, not by a test. Nothing asserts that `checkup` reports what
 it claims on a known input.
 
 **Would have caught:** all three above, on the first commit.
-**Status:** open. A fixture-based self-test is the next build.
+**Status:** partly closed. `test/run.mjs` now covers ten cases, including the
+baseline key, the unmanaged repo and the staged binary. The workflow file itself
+still has no test, and the two defects it produced were found only by dispatching
+it: `npm ci --prefix .github/ci` pointed at the caller instead of the `.fleet`
+checkout, and `taiki-e/install-action` does not interpolate `${VAR}` in its
+`tool:` input, so it failed with "semver operators are not supported".
 
 ## 2. The baseline answers a different question than CI asks
 

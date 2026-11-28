@@ -34,5 +34,18 @@
     "paths": [
       "libs"
     ]
+  },
+  "hand": {
+    "reason": "Machine-generated captures of sibling MCP servers, not prose",
+    "paths": [
+      "baseline/catalog",
+      "benchmarks/receipts"
+    ]
+  },
+  "oc-collections": {
+    "reason": "A truncation fixture asserting the value `caf`, too common a string to allowlist globally",
+    "paths": [
+      "packages/oc-discord-rpc/test"
+    ]
   }
 }
