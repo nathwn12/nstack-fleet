@@ -162,3 +162,21 @@ was still changing.
 `ctx` to a built-in process runner and wrap `check()` in a catch that returns
 `{ok: true, out: 'check error: ...'}` with the reason visible. `text` and
 `powershell` fall back to `git ls-files -z` when `ctx.tracked` is absent.
+
+## 11. Every run pays a fixed launch tax per tool
+
+One launch of each checker costs the same whether the repo has one file or two
+hundred, so a single-repo gate spends about a second before it reads code.
+
+**Exposed by:** timing single-repo and whole-fleet runs on this machine.
+**Evidence, measured over three runs here:** `markdownlint-cli2` 268-397 ms,
+`gitleaks` 250-272 ms, other tools 14-69 ms, `node` 31-39 ms; one launch of
+each sums to 0.9-1.1 s. `--only commit` on a 201-file repo is 1.1-1.3 s wall
+for a 232 ms check, and the same on a one-file repo. A whole-fleet run over 31
+repos is ~35 s, observed 32-65 s. The spread is unexplained.
+**Status:** open. The single-repo figures do not move with file count or check
+count.
+**What would close it:** skip tools by input set (little gain on a repo with a
+README) or keep a checker process alive across repos (an architecture change).
+Neither is justified today: the line is a minutes-long gate, and 35 s is not
+that. If the spread recurs, measure it before naming a cause.

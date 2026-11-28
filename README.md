@@ -38,9 +38,16 @@ run. No check module is slow-tier.
 | `actionlint` | `actionlint <tracked workflow files>` | workflow syntax, expressions, unknown runner labels; shellcheck enabled, pinned to 0.11.0, no `-shellcheck=` |
 | `zizmor` | `zizmor --config policy/zizmor.yml --offline .github/workflows` | injection, dangerous triggers, over-broad permissions |
 | `secrets` | `gitleaks detect --no-git --source <repo> --config policy/gitleaks.toml --redact` | detected secrets; output is path, line and rule id only; skipped by `--portable` |
-| `text` | byte scan of tracked text files up to 2 MB | UTF-16 BOM, UTF-8 BOM outside PowerShell files, NUL, mixed line endings, mojibake, literal `\n`, `\r` or `\t` in markdown prose |
+| `text` | committed blobs up to 2 MB through the same batched `git cat-file` reader `go`/`rust` use | UTF-16 BOM, UTF-8 BOM outside Visual Studio/MSBuild and PowerShell sources, NUL in the first 8000 bytes, mixed CR/LF/CRLF, mojibake, literal `\n`, `\r` or `\t` in markdown prose |
 | `blob` | `git ls-tree -r -l HEAD`, LFS paths excluded | tracked blob over 20 MB; 2-20 MB is an advisory note |
 | `ignore` | `git ls-files -i -c --exclude-standard` | tracked files the repository's own ignore rules would exclude |
+
+`text` reads HEAD, not the worktree. Known binary extensions are skipped
+outright; otherwise git's `i/-text` decides first, then a NUL in the first 8000
+bytes, and both count as skips. A worktree shape git cannot produce —
+`w/mixed`, or `w/none` on a non-empty file — adds one note per repo with up to
+three examples and never a finding. Ordinary checkout conversions
+(`i/lf -> w/crlf` under autocrlf, `i/lf -> w/lf` under `eol=lf`) are silent.
 
 ## Local use
 
