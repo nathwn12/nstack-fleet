@@ -1,16 +1,4 @@
 {
-  "mhw-db-auto": [
-    "markdown"
-  ],
-  "mhw-ls-auto": [
-    "markdown"
-  ],
-  "mhw-modding-source": [
-    "markdown"
-  ],
-  "MPO-GPU-FIX": [
-    "markdown"
-  ],
   "pz-mod-manager": [
     "typos",
     "markdown"
@@ -18,22 +6,6 @@
   "aimp-discord-presence": [
     "typos",
     "markdown",
-    "zizmor"
-  ],
-  "arc-installer": [
-    "typos",
-    "markdown",
-    "zizmor"
-  ],
-  "bytefry": [
-    "typos",
-    "markdown",
-    "zizmor"
-  ],
-  "gladius": [
-    "typos",
-    "markdown",
-    "actionlint",
     "zizmor"
   ],
   "hand": [
@@ -46,11 +18,6 @@
     "markdown",
     "oxlint",
     "actionlint",
-    "zizmor"
-  ],
-  "nathwn12": [
-    "commit",
-    "markdown",
     "zizmor"
   ],
   "nathwn12.github.io": [
@@ -76,12 +43,6 @@
     "typos",
     "markdown",
     "oxlint",
-    "actionlint",
-    "zizmor"
-  ],
-  "potflix": [
-    "typos",
-    "markdown",
     "actionlint",
     "zizmor"
   ],

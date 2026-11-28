@@ -1,7 +1,10 @@
 # House spell gate. Extend the word list here, never in a repo.
 [files]
 extend-exclude = [
-  "node_modules", "dist", "build", "target", "vendor", "*.lock", "package-lock.json",
+    "node_modules", "dist", "build", "target", "vendor", "*.lock", "package-lock.json",
+  # Vendored upstreams are verified by their own byte checks; editing their prose
+  # breaks the repo (bytefry asserts camanjs byte-for-byte). Not our text.
+  "third_party", "**/third_party/**",
   "*.min.js", "*.snap", "**/*.svg", "**/*.ico", "**/*.png", "baseline.json", "**/baseline.json",
 ]
 
@@ -59,3 +62,20 @@ mpv = "mpv"
 vencord = "vencord"
 a11y = "a11y"
 throp = "throp"
+
+# Found by the debt sweep; each is a real identifier or operator, not prose.
+# Every one is an exact word so a genuine misspelling still fails: the self-test
+# plants "sentance" and must keep rejecting it.
+ine = "ine"     # PowerShell -ine (case-insensitive not-equal operator)
+codo = "codo"   # codo, the documentation tool camanjs vendors
+clen = "clen"   # GLSL local in the vendored glfx filter
+strem = "strem" # v3-cinemeta.strem.io, a real hostname
+ot = "ot"       # Ot / Ot-* fixture identifiers
+tro = "tro"     # truncated identifier in the envelope tests
+thr = "thr"     # threshold local in the visualiser
+ist = "ist"     # Rust local in the bundle tests
+alls = "alls"   # "select-alls", the product term
+mis = "mis"     # MEASUREITEMSTRUCT local, a Win32 abbreviation
+seeked = "seeked" # the media element event, not a misspelling of sought
+Heros = "Heros"   # an episode title in a filename fixture
+lits = "lits"    # a local holding literal values
