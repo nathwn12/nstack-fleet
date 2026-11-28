@@ -15,7 +15,7 @@
 
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, statSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { join, basename, dirname } from 'node:path';
+import { join, basename, dirname, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 
 const HERE = import.meta.dirname;
@@ -139,6 +139,9 @@ function readBaseline() {
 }
 
 function has(repo, file) { return existsSync(join(repo, file)); }
+
+// '.', './x' and an absolute path must all resolve to the same baseline key.
+function repoKey(repo) { return basename(resolve(repo)); }
 
 function detect(repo) {
   const d = { js: false, ts: false, python: false, package: false, workflows: [] };
@@ -277,7 +280,7 @@ async function main() {
     // in a repository is known, and the gate fires the moment a passing check
     // fails or a known one changes its finding count. Per-finding baselines were
     // tried and are unstable across tool versions and output orderings.
-    const knownChecks = new Set(baseline[basename(j.repo)] || []);
+    const knownChecks = new Set(baseline[repoKey(j.repo)] || []);
     const known = knownChecks.has(j.name);
     const fresh = r.ok === false && !j.advisory && !known ? fps : [];
     return { repo: j.repo, name: j.name, fps, fresh, known, ...r };
@@ -295,7 +298,7 @@ async function main() {
     try { current = JSON.parse(readFileSync(BASELINE, 'utf8')); } catch { current = {}; }
     const flat = current.local || current;
     const next = {};
-    for (const repo of repos) next[basename(repo)] = [...new Set(failures.filter((r) => r.repo === repo).map((r) => r.name))];
+    for (const repo of repos) next[repoKey(repo)] = [...new Set(failures.filter((r) => r.repo === repo).map((r) => r.name))];
     Object.assign(flat, next);
     mkdirSync(dirname(BASELINE), { recursive: true });
     writeFileSync(BASELINE, JSON.stringify(flat, null, 2) + '\n');
@@ -306,7 +309,7 @@ async function main() {
     const report = repos.map((repo) => {
       const mine = results.filter((r) => r.repo === repo);
       return {
-        repo: basename(repo),
+        repo: repoKey(repo),
         ok: !mine.some((r) => r.fresh && r.fresh.length),
         checks: mine.map((r) => ({
           name: r.name, ok: r.ok === true, newFindings: r.fresh ? r.fresh.length : 0, skipped: Boolean(r.skipped), ms: r.ms,
@@ -323,7 +326,7 @@ async function main() {
   if (!opts.quiet) {
     const byRepo = new Map();
     for (const r of results) {
-      const k = basename(r.repo);
+      const k = repoKey(r.repo);
       if (!byRepo.has(k)) byRepo.set(k, []);
       byRepo.get(k).push(r);
     }
@@ -348,7 +351,7 @@ async function main() {
     }
   }
 
-  const unmanaged = repos.filter((r) => !(basename(r) in baseline));
+  const unmanaged = repos.filter((r) => !(repoKey(r) in baseline));
   if (freshCount && !opts.strict && !opts.json && unmanaged.length && freshChecks.every((f) => unmanaged.includes(f.repo))) {
     console.log('checkup: ' + unmanaged.length + ' repo(s) have no baseline yet; record one with --baseline. Not blocking.');
     return 0;
