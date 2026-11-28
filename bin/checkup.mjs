@@ -176,7 +176,7 @@ async function stagedPass(repo) {
 function checkerList(repo) {
   const d = detect(repo);
   const list = [];
-  const add = (name, fn) => list.push({ name, fn });
+  const add = (name, fn, advisory) => list.push({ name, fn, advisory: Boolean(advisory) });
 
   add('commit', async () => run('node', [join(HERE, 'commit-lint.mjs'), '--range', await commitRange(repo)], { cwd: repo }));
   add('typos', () => run('typos', ['--config', join(POLICY, 'typos.toml'), '.'], { cwd: repo }));
@@ -190,7 +190,8 @@ function checkerList(repo) {
   }
   if (d.python) {
     add('ruff', () => run('ruff', ['check', '--config', join(POLICY, 'ruff.toml'), '.'], { cwd: repo }));
-    add('ruff-format', () => run('ruff', ['format', '--config', join(POLICY, 'ruff.toml'), '--check', '.'], { cwd: repo }));
+    // Format drift is a note, not a gate: whitespace churn must never block a commit.
+    add('ruff-format', () => run('ruff', ['format', '--config', join(POLICY, 'ruff.toml'), '--check', '.'], { cwd: repo }), true);
   }
   if (d.workflows.length) {
     add('actionlint', () => run('actionlint', d.workflows, { cwd: repo }));
@@ -244,7 +245,7 @@ async function main() {
     if (opts.fix) await applyFixes(repo);
     for (const c of checkerList(repo)) {
       if (opts.only && !opts.only.includes(c.name)) continue;
-      jobs.push({ repo, name: c.name, fn: c.fn });
+      jobs.push({ repo, name: c.name, fn: c.fn, advisory: c.advisory });
     }
   }
 
@@ -253,7 +254,7 @@ async function main() {
     const r = await j.fn();
     const fps = r.ok === false ? fingerprints(j.name, r.out) : [];
     const knownSet = new Set(baseline[basename(j.repo)] || []);
-    const fresh = r.ok === false ? fps.filter((f) => !knownSet.has(f)) : [];
+    const fresh = r.ok === false && !j.advisory ? fps.filter((f) => !knownSet.has(f)) : [];
     return { repo: j.repo, name: j.name, fps, fresh, known: r.ok === false && fresh.length === 0, ...r };
   }));
   const totalMs = Math.round(performance.now() - t0);

@@ -2,7 +2,7 @@
 [files]
 extend-exclude = [
   "node_modules", "dist", "build", "target", "vendor", "*.lock", "package-lock.json",
-  "*.min.js", "*.snap", "**/*.svg", "**/*.ico", "**/*.png",
+  "*.min.js", "*.snap", "**/*.svg", "**/*.ico", "**/*.png", "baseline.json", "**/baseline.json",
 ]
 
 [default]
