@@ -1,5 +1,17 @@
 {
   "$comment": "Every gate tool, one pin per tool. checkup.yml reads this file; tools-doctor compares the machine to it.",
+  "minimums": {
+    "node": "20",
+    "typos": "1.50.0",
+    "actionlint": "1.7.0",
+    "ruff": "0.15.0",
+    "zizmor": "1.30.0",
+    "shellcheck": "0.10.0",
+    "markdownlint-cli2": "0.24.0",
+    "oxlint": "1.90.0",
+    "biome": "2.0.0",
+    "publint": "0.3.0"
+  },
   "node": "22",
   "typos": "1.52.2",
   "actionlint": "1.7.12",

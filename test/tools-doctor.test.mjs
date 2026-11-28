@@ -59,14 +59,21 @@ function stub(root, version) {
 }
 
 const root = mkdtempSync(join(tmpdir(), 'fleet-doctor-test-'));
+
+// Rewrite the fixture policy per case. The default keeps the original shape
+// (an empty minimums map), so the six baseline cases keep their exact lines.
+function writePolicy({ npm = { stubcli: '1.2.3' }, minimums = {} } = {}) {
+  writeFileSync(
+    join(root, 'policy', 'tools.json'),
+    JSON.stringify({ $comment: 'fixture', minimums, npm }, null, 2),
+    'utf8',
+  );
+}
+
 try {
   mkdirSync(join(root, 'policy'), { recursive: true });
   mkdirSync(join(root, 'stubs'), { recursive: true });
-  writeFileSync(
-    join(root, 'policy', 'tools.json'),
-    JSON.stringify({ $comment: 'fixture', npm: { stubcli: '1.2.3' } }, null, 2),
-    'utf8',
-  );
+  writePolicy();
 
   console.log('tools-doctor');
 
@@ -116,6 +123,88 @@ try {
     const r = doctor(root, ['--strict', '--json']);
     if (r.status !== 0) throw new Error('exit ' + r.status + ': ' + r.out);
     if (JSON.parse(r.out).skew !== 0) throw new Error('expected skew 0: ' + r.out);
+  });
+
+  check('a tool below its minimum is SKEW and names the minimum', () => {
+    writePolicy({ minimums: { stubcli: '2.0.0' } });
+    stub(root, '1.5.0');
+    const r = doctor(root);
+    if (r.status !== 0) throw new Error('exit ' + r.status + ': ' + r.out);
+    if (!/^stubcli local=1\.5\.0 pinned=1\.2\.3 min=2\.0\.0 SKEW$/m.test(r.out)) throw new Error(r.out);
+    const j = doctor(root, ['--json']);
+    const tool = JSON.parse(j.out).tools.find((entry) => entry.name === 'stubcli');
+    if (!tool || tool.state !== 'SKEW' || tool.reason !== 'below minimum' || tool.minimum !== '2.0.0') {
+      throw new Error(j.out);
+    }
+  });
+
+  check('a tool above its minimum but off its pin is plain SKEW', () => {
+    writePolicy({ minimums: { stubcli: '1.0.0' } });
+    stub(root, '9.9.9');
+    const r = doctor(root);
+    if (r.status !== 0) throw new Error('exit ' + r.status + ': ' + r.out);
+    if (!/^stubcli local=9\.9\.9 pinned=1\.2\.3 min=1\.0\.0 SKEW$/m.test(r.out)) throw new Error(r.out);
+    const j = doctor(root, ['--json']);
+    const tool = JSON.parse(j.out).tools.find((entry) => entry.name === 'stubcli');
+    if (!tool || tool.state !== 'SKEW' || tool.reason !== 'differs from pin') throw new Error(j.out);
+  });
+
+  check('a tool equal to its pin and above its minimum is ok', () => {
+    writePolicy({ minimums: { stubcli: '1.0.0' } });
+    stub(root, '1.2.3');
+    const r = doctor(root);
+    if (r.status !== 0) throw new Error('exit ' + r.status + ': ' + r.out);
+    if (!/^stubcli local=1\.2\.3 pinned=1\.2\.3 min=1\.0\.0 ok$/m.test(r.out)) throw new Error(r.out);
+    const j = doctor(root, ['--json']);
+    const tool = JSON.parse(j.out).tools.find((entry) => entry.name === 'stubcli');
+    if (!tool || tool.state !== 'ok') throw new Error(j.out);
+  });
+
+  check('--strict fails when a tool is below its minimum', () => {
+    writePolicy({ minimums: { stubcli: '2.0.0' } });
+    stub(root, '1.5.0');
+    const r = doctor(root, ['--strict']);
+    if (r.status !== 1) throw new Error('expected exit 1, got ' + r.status + ': ' + r.out);
+    if (!/^stubcli local=1\.5\.0 pinned=1\.2\.3 min=2\.0\.0 SKEW$/m.test(r.out)) throw new Error(r.out);
+  });
+
+  check('a major-only minimum works: 18 is below, 23 is not', () => {
+    writePolicy({ npm: { stubcli: '22' }, minimums: { stubcli: '20' } });
+    stub(root, '18.0.0');
+    let r = doctor(root, ['--json']);
+    let tool = JSON.parse(r.out).tools.find((entry) => entry.name === 'stubcli');
+    if (!tool || tool.state !== 'SKEW' || tool.reason !== 'below minimum' || tool.minimum !== '20') {
+      throw new Error('18: ' + r.out);
+    }
+    stub(root, '23.0.0');
+    r = doctor(root, ['--json']);
+    tool = JSON.parse(r.out).tools.find((entry) => entry.name === 'stubcli');
+    if (!tool || tool.state !== 'SKEW' || tool.reason !== 'differs from pin') {
+      throw new Error('23: ' + r.out);
+    }
+  });
+
+  check('a non-orderable minimum is reported but ignored for state', () => {
+    writePolicy({ minimums: { stubcli: '^1.2' } });
+    stub(root, '1.2.3');
+    let r = doctor(root);
+    if (r.status !== 0) throw new Error('exit ' + r.status + ': ' + r.out);
+    if (!/^stubcli local=1\.2\.3 pinned=1\.2\.3 min=\^1\.2 \(not orderable, ignored\) ok$/m.test(r.out)) throw new Error(r.out);
+    const j = doctor(root, ['--json']);
+    const tool = JSON.parse(j.out).tools.find((entry) => entry.name === 'stubcli');
+    if (!tool || tool.state !== 'ok' || tool.minimum !== '^1.2' || tool.reason !== 'minimum not orderable') {
+      throw new Error(j.out);
+    }
+    // Exit still follows the pin comparison, not the broken minimum.
+    r = doctor(root, ['--strict']);
+    if (r.status !== 0) throw new Error('strict on pin match: ' + r.status + ': ' + r.out);
+    stub(root, '9.9.9');
+    r = doctor(root, ['--strict', '--json']);
+    if (r.status !== 1) throw new Error('strict on pin mismatch: ' + r.status + ': ' + r.out);
+    const skewTool = JSON.parse(r.out).tools.find((entry) => entry.name === 'stubcli');
+    if (!skewTool || skewTool.state !== 'SKEW' || skewTool.reason !== 'differs from pin, minimum not orderable') {
+      throw new Error(r.out);
+    }
   });
 } finally {
   rmSync(root, { recursive: true, force: true });

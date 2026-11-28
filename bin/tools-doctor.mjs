@@ -6,8 +6,10 @@
 //
 // Default exit is 0 even with drift: a workstation may deliberately lag.
 // --strict turns any SKEW or MISSING into exit 1; --json emits a machine-readable
-// report. TOOLS_DOCTOR_POLICY / TOOLS_DOCTOR_NPM_BIN override the two paths so
-// the test can point this script at a fixture without copying it.
+// report. A `minimums` map in the policy flags a tool that runs but is too old
+// to trust: below-minimum is SKEW even when the tool matches its pin.
+// TOOLS_DOCTOR_POLICY / TOOLS_DOCTOR_NPM_BIN override the two paths so the test
+// can point this script at a fixture without copying it.
 
 import { readFileSync } from 'node:fs';
 import { join, dirname, delimiter } from 'node:path';
@@ -41,6 +43,34 @@ function matches(local, pinned) {
   return local === pinned;
 }
 
+// Split a numeric version into integer segments. Any non-integer segment (a
+// prerelease tag, a range, ...) means we cannot order two versions confidently,
+// so return null and let the caller fall back to the pin comparison alone.
+function segments(value) {
+  const nums = [];
+  for (const part of String(value).split('.')) {
+    if (!/^\d+$/.test(part)) return null;
+    nums.push(Number(part));
+  }
+  return nums;
+}
+
+// -1 / 0 / 1, or null when either side is not confidently orderable. Missing
+// segments count as zero, so "20" and "20.0.0" compare equal.
+function compareVersions(a, b) {
+  const left = segments(a);
+  const right = segments(b);
+  if (!left || !right) return null;
+  const len = Math.max(left.length, right.length);
+  for (let i = 0; i < len; i += 1) {
+    const x = left[i] ?? 0;
+    const y = right[i] ?? 0;
+    if (x < y) return -1;
+    if (x > y) return 1;
+  }
+  return 0;
+}
+
 function versionOf(name, binDir) {
   if (!/^[A-Za-z0-9@._-]+$/.test(name)) return null;
   const env = { ...process.env };
@@ -62,11 +92,30 @@ function versionOf(name, binDir) {
   }
 }
 
-function measure(name, pinnedValue, binDir) {
+function measure(name, pinnedValue, binDir, minimums) {
   const pinned = String(pinnedValue);
+  const hasMinimum = Object.prototype.hasOwnProperty.call(minimums, name);
+  const minimum = hasMinimum ? String(minimums[name]) : null;
   const local = versionOf(name, binDir);
-  const state = local === null ? 'MISSING' : matches(local, pinned) ? 'ok' : 'SKEW';
-  return { name, local, pinned, state };
+  const result = { name, local, pinned };
+  if (hasMinimum) result.minimum = minimum;
+  if (local === null) {
+    result.state = 'MISSING';
+    return result;
+  }
+  // Only a confident ordering counts as below-minimum. On an unorderable
+  // version the tool stays ok/SKEW on the pin comparison alone.
+  const belowMinimum = minimum !== null && compareVersions(local, minimum) === -1;
+  result.state = belowMinimum || !matches(local, pinned) ? 'SKEW' : 'ok';
+  if (result.state === 'SKEW') result.reason = belowMinimum ? 'below minimum' : 'differs from pin';
+  // A non-orderable value in the policy is a config typo, not a real-world
+  // prerelease: say so even though the floor cannot be applied. Only the
+  // minimum is checked here, so an unorderable local/pinned version keeps the
+  // old silent fallback.
+  if (hasMinimum && segments(minimum) === null) {
+    result.reason = result.reason ? result.reason + ', minimum not orderable' : 'minimum not orderable';
+  }
+  return result;
 }
 
 let policy;
@@ -77,12 +126,13 @@ try {
   process.exit(2);
 }
 
+const minimums = policy.minimums && typeof policy.minimums === 'object' ? policy.minimums : {};
 const tools = [];
 for (const name of ['node', 'typos', 'actionlint', 'ruff', 'zizmor', 'shellcheck']) {
-  if (Object.prototype.hasOwnProperty.call(policy, name)) tools.push(measure(name, policy[name], null));
+  if (Object.prototype.hasOwnProperty.call(policy, name)) tools.push(measure(name, policy[name], null, minimums));
 }
 for (const [name, pinned] of Object.entries(policy.npm || {})) {
-  tools.push(measure(name, pinned, NPM_BIN));
+  tools.push(measure(name, pinned, NPM_BIN, minimums));
 }
 
 const skew = tools.filter((tool) => tool.state !== 'ok').length;
@@ -90,7 +140,10 @@ if (asJson) {
   console.log(JSON.stringify({ tools, skew }));
 } else {
   for (const tool of tools) {
-    console.log(tool.name + ' local=' + (tool.local ?? '-') + ' pinned=' + tool.pinned + ' ' + tool.state);
+    const min = tool.minimum === undefined
+      ? ''
+      : ' min=' + tool.minimum + (tool.reason && tool.reason.includes('minimum not orderable') ? ' (not orderable, ignored)' : '');
+    console.log(tool.name + ' local=' + (tool.local ?? '-') + ' pinned=' + tool.pinned + min + ' ' + tool.state);
   }
 }
 process.exit(strict && skew > 0 ? 1 : 0);
