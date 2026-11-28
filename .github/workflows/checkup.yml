@@ -11,41 +11,56 @@ on:
 permissions:
   contents: read
 
+# Pinned so a runner image update cannot invent a finding the machine never sees.
+# Bump these and .github/ci/package.json together, or the two gates drift apart.
+env:
+  TYPOS_VERSION: 1.52.2
+  ACTIONLINT_VERSION: 1.7.12
+  RUFF_VERSION: 0.17.6
+  ZIZMOR_VERSION: 1.33.1
+
 jobs:
   checkup:
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Check out the fleet policy
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: nathwn12/nstack-fleet
           path: .fleet
+          persist-credentials: false
+
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 
       - name: Install typos
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
         with:
-          tool: typos
+          tool: typos@${TYPOS_VERSION}
 
       - name: Install actionlint
         run: |
-          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
+          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash) "${ACTIONLINT_VERSION}"
           echo "$PWD" >> "$GITHUB_PATH"
 
       - name: Install Python checkers
-        run: pip install --quiet ruff zizmor
+        run: pip install --quiet "ruff==${RUFF_VERSION}" "zizmor==${ZIZMOR_VERSION}"
 
       - name: Install node checkers
-        run: npm install --global --silent markdownlint-cli2 oxlint publint @biomejs/biome
+        # Locked in .github/ci/package.json, installed by lockfile, so the tool
+        # set is identical on every run instead of whatever is newest today.
+        run: |
+          npm ci --prefix .github/ci --silent --no-audit --no-fund
+          echo "$PWD/.github/ci/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Run checkup
         # Reporting by default: a runner and the machine resolve tool versions

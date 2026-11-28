@@ -6,7 +6,7 @@ machine output: commit messages, docs, code, workflows, releases.
 ## What runs
 
 | Checker | Scope | Fails on |
-|---|---|---|
+| --- | --- | --- |
 | `commit-lint` | commit messages | non-conventional header, narration, vague subject, over-long header |
 | `typos` | docs and code | misspellings, with code identifiers exempt |
 | `markdownlint-cli2` | markdown | heading structure, fences, tables, bare urls |
@@ -43,4 +43,3 @@ jobs:
   checkup:
     uses: nathwn12/nstack-fleet/.github/workflows/checkup.yml@main
 ```
-

@@ -143,10 +143,6 @@
     "ruff-format",
     "zizmor"
   ],
-  "nstack-fleet": [
-    "markdown",
-    "zizmor"
-  ],
   "oc-bridge": [
     "typos",
     "markdown",
