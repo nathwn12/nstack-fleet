@@ -4,11 +4,7 @@ on:
   workflow_call:
     inputs:
       strict:
-        description: Fail on any finding, not only new ones
-        type: boolean
-        default: false
-      record:
-        description: Record this runner's findings as the ci baseline
+        description: Fail the job on a finding, not only annotate it
         type: boolean
         default: false
 
@@ -56,11 +52,8 @@ jobs:
       - name: Install node checkers
         run: npm install --global --silent markdownlint-cli2 oxlint publint @biomejs/biome
 
-      - name: Record the ci baseline
-        if: inputs.record
-        run: |
-          node .fleet/bin/checkup.mjs . --baseline
-          cat .fleet/baseline.json
-
       - name: Run checkup
+        # Reporting by default: a runner and the machine resolve tool versions
+        # differently. Local hooks block; pass strict to block here as well.
+        continue-on-error: ${{ !inputs.strict }}
         run: node .fleet/bin/checkup.mjs . --json --portable
