@@ -7,27 +7,37 @@
 //   node checkup.mjs --json              machine report
 //   node checkup.mjs --fix               apply safe autofixes first
 //   node checkup.mjs --only commit,typos limit the checker set
+//   node checkup.mjs --slow              include slow checkers too
 //   node checkup.mjs --baseline          accept today's findings as known debt
 //   node checkup.mjs --new-only          report only failures not in the baseline
 //
 // Exit 1 only on a finding that is not in the baseline, so the gate can be
 // strict from day one without drowning in pre-existing debt.
+// Checkers live in bin/checks/*.mjs and are loaded in a fixed order: the first
+// nine are the original gate, so their CLI output and finding keys stay put.
 
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, statSync, readFileSync, writeFileSync, mkdirSync, openSync, readSync, closeSync } from 'node:fs';
-import { join, basename, dirname, resolve } from 'node:path';
+import { join, basename, dirname, resolve, delimiter } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
+import detect from './detect.mjs';
 
 const HERE = import.meta.dirname;
-const POLICY = join(HERE, '..', 'policy');
+const ROOT = join(HERE, '..');
+const POLICY = join(ROOT, 'policy');
 // Lives beside the policy so CI gets the same baseline the machine has.
 // Known debt is environment-specific: a runner without node_modules reports a
 // different set than this machine, so each environment keeps its own map.
-const BASELINE = join(HERE, '..', 'baseline.json');
+const BASELINE = join(ROOT, 'baseline.json');
+const EXCLUDES = join(POLICY, 'excludes.json');
+const CHECKS_DIR = join(HERE, 'checks');
 const ENV = process.env.CI ? 'ci' : 'local';
-// Checkers that need installed dependencies are skipped in portable mode, so a
-// runner and this machine report the same findings from the same baseline.
-const PORTABLE_SKIP = new Set(['types', 'oxlint', 'format', 'ruff-format']);
+// The original checker order is the CLI contract. Later modules sort by name.
+const CHECK_ORDER = [
+  'commit', 'typos', 'markdown', 'oxlint', 'types',
+  'ruff', 'ruff-format', 'actionlint', 'zizmor',
+];
 
 const ROOTS = [
   'Q:/PROJECTS/GAMING/public',
@@ -36,6 +46,18 @@ const ROOTS = [
   'Q:/PROJECTS/PERSONAL/private',
 ];
 const SKIP_DIRS = new Set(['archive', 'node_modules', 'src', '.git']);
+// Discovery is one level under each public/private root and nowhere else.
+// Archive trees are outside the gate, but must be named rather than silently
+// dropped, so two runs cannot report different repo totals without a reason.
+const skippedArchives = new Set();
+
+function noteArchives(dir) {
+  if (!existsSync(dir)) return;
+  for (const name of readdirSync(dir).sort()) {
+    const full = join(dir, name);
+    try { if (statSync(full).isDirectory()) skippedArchives.add(full); } catch { /* vanished */ }
+  }
+}
 
 function parseArgs() {
   const a = process.argv.slice(2);
@@ -45,7 +67,8 @@ function parseArgs() {
     return i === -1 ? undefined : a[i + 1];
   };
   return {
-    paths: a.filter((x, i) => !x.startsWith('--') && a[i - 1] !== '--only'),
+    paths: a.filter((x, i) => !x.startsWith('-') && a[i - 1] !== '--only'),
+    help: has('--help') || has('-h'),
     json: has('--json'),
     clean: has('--clean'),
     fix: has('--fix'),
@@ -54,6 +77,7 @@ function parseArgs() {
     staged: has('--staged'),
     strict: has('--strict'),
     portable: has('--portable'),
+    slow: has('--slow'),
     quiet: has('--quiet'),
     writeBaseline: has('--baseline'),
     newOnly: has('--new-only'),
@@ -99,18 +123,26 @@ function run(cmd, argv, opts) {
   });
 }
 
+// Only real findings: 'file:line:col message', 'error[rule]', 'warning[rule]'.
+// Tool log chatter (WARN/INFO lines, collector traces) is not a finding.
+const SIGNAL = /(^|\s)(error|warning)\b|error\[|warning\[|✖|×|FAIL|unformatted|would reformat|would have printed|rejected|not allowed|found \d+ (error|problem)|shellcheck reported issue|\bSC\d{4}\b/i;
+const CHATTER = /^(WARN|INFO|DEBUG|TRACE)\b|collect_|^\.\.\.|Compiling|Blocking/;
+const NOISE = /^(Finding:|Linting:|Aggregating|Logs:|checkup:)/i;
+
+// The full finding list is the report's count. A worker briefed by --json must
+// see how much is behind a truncated preview, not a handful of lines that look
+// like the whole story.
+function findingLines(out) {
+  const lines = (out || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const hits = lines.filter((l) => SIGNAL.test(l) && !NOISE.test(l) && !CHATTER.test(l));
+  return hits.length ? hits : lines.slice(0, 3);
+}
+
 // One fingerprint per finding line, so the baseline is a set of known findings
 // and any single new finding fails the gate. Line numbers and hashes are folded
 // so an unrelated edit that shifts lines does not read as a new finding.
 function fingerprints(name, out) {
-  const lines = (out || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  // Only real findings: 'file:line:col message', 'error[rule]', 'warning[rule]'.
-  // Tool log chatter (WARN/INFO lines, collector traces) is not a finding.
-  const signal = /(^|\s)(error|warning)\b|error\[|warning\[|✖|×|FAIL|unformatted|would reformat|would have printed|rejected|not allowed|found \d+ (error|problem)/i;
-  const chatter = /^(WARN|INFO|DEBUG|TRACE)\b|collect_|^\.\.\.|Compiling|Blocking/;
-  const noise = /^(Finding:|Linting:|Aggregating|Logs:|checkup:)/i;
-  let hits = lines.filter((l) => signal.test(l) && !noise.test(l) && !chatter.test(l));
-  if (!hits.length) hits = lines.slice(0, 3);
+  const hits = findingLines(out);
   // A check with hundreds of findings is a cleanup project, not a commit gate.
   // Record its exact count instead: any new finding changes the count, and the
   // result no longer depends on which order the tool printed them in.
@@ -139,70 +171,238 @@ function readBaseline() {
   }
 }
 
-function has(repo, file) { return existsSync(join(repo, file)); }
-
-function inSubmodule(repo, path) {
-  const subs = submodulePaths(repo);
-  return subs.some((s) => path === s || path.startsWith(s + '/'));
+function readExcludes() {
+  try {
+    return JSON.parse(readFileSync(EXCLUDES, 'utf8'));
+  } catch {
+    return {};
+  }
 }
 
-// '.', './x' and an absolute path must all resolve to the same baseline key.
-function repoKey(repo) { return basename(resolve(repo)); }
+// The repro command must be pasteable, so the executable is resolved to an
+// absolute path and every argument with shell metacharacters is quoted.
+const exeCache = new Map();
+function resolveExe(cmd) {
+  if (exeCache.has(cmd)) return exeCache.get(cmd);
+  let found = cmd;
+  if (cmd.includes('/') || cmd.includes('\\')) {
+    found = resolve(cmd);
+  } else {
+    for (const dir of (process.env.PATH || '').split(delimiter)) {
+      for (const ext of ['', '.exe', '.cmd', '.bat']) {
+        const candidate = join(dir, cmd + ext);
+        if (existsSync(candidate)) { found = candidate; break; }
+      }
+      if (found !== cmd) break;
+    }
+  }
+  exeCache.set(cmd, found);
+  return found;
+}
 
-// A submodule is someone else's tree with its own spellings; the gate does not
-// own it, so its files are skipped the way a vendor directory is.
+function shellQuote(parts) {
+  return parts.map((p) => {
+    const s = String(p);
+    return /^[A-Za-z0-9_./:\-]+$/.test(s) ? s : "'" + s.replace(/'/g, "''") + "'";
+  }).join(' ');
+}
+
+function reproCommand(call) {
+  if (!call) return 'unknown command';
+  return shellQuote([resolveExe(call[0]), ...call[1]]);
+}
+
+// GAPS #6: a worktree or a renamed clone must keep its exclusions and debt.
+// The remote is the repository's identity; a '.fleet.json' marker names a tree
+// that has no remote. Both are candidates, then the directory name as it was
+// before this change, so every existing key in policy/excludes.json and
+// baseline.json keeps working. The first candidate present in either map wins.
+function parseIdentity(url) {
+  if (!url) return null;
+  const s = String(url).trim().replace(/\\/g, '/');
+  let m = /^(?:git@|ssh:\/\/git@)github\.com[:/]([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(s);
+  if (!m) m = /^https?:\/\/(?:[^@/]+@)?github\.com\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(s);
+  if (m) return { full: m[1] + '/' + m[2], short: m[2] };
+  // A local path or another host still has an identity: its last path segment.
+  const last = s.split('/').filter(Boolean).pop();
+  const short = last ? last.replace(/\.git$/i, '') : '';
+  return short ? { full: short, short } : null;
+}
+
+function markerName(repo) {
+  try {
+    const file = join(repo, '.fleet.json');
+    if (!existsSync(file)) return null;
+    const j = JSON.parse(readFileSync(file, 'utf8'));
+    return typeof j.name === 'string' && j.name.trim() ? j.name.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+const keyCache = new Map();
+
+async function resolveKey(repo) {
+  const abs = resolve(repo);
+  const base = basename(abs);
+  const candidates = [];
+  const origin = new Map();
+  const up = await run('git', ['remote', 'get-url', 'origin'], { cwd: repo });
+  const id = parseIdentity(up.ok ? up.out : '');
+  if (id) {
+    candidates.push(id.full);
+    origin.set(id.full, 'identity');
+    if (id.short !== id.full) {
+      candidates.push(id.short);
+      origin.set(id.short, 'identity');
+    }
+  }
+  const marker = markerName(repo);
+  if (marker) {
+    candidates.push(marker);
+    origin.set(marker, 'marker');
+  }
+  candidates.push(base);
+  origin.set(base, 'basename');
+  const known = new Set([...Object.keys(readExcludes()), ...Object.keys(readBaseline())]);
+  let key = base;
+  let source = 'basename';
+  for (const c of candidates) {
+    if (known.has(c)) {
+      key = c;
+      source = origin.get(c) || 'basename';
+      break;
+    }
+  }
+  keyCache.set(abs, { key, source, candidates, hasRemote: Boolean(up.ok && (up.out || '').trim()) });
+}
+
+function keyInfo(repo) {
+  return keyCache.get(resolve(repo)) || {
+    key: basename(resolve(repo)), source: 'basename', candidates: [], hasRemote: false,
+  };
+}
+
+function repoKey(repo) { return keyInfo(repo).key; }
+
 // Paths one checker must skip for one repository. The gate owns them so no repo
 // carries its own copy of the config.
 function repoExcludes(repo) {
-  let map = {};
-  try {
-    map = JSON.parse(readFileSync(join(POLICY, 'excludes.json'), 'utf8'));
-  } catch {
-    return [];
-  }
-  const entry = map[repoKey(repo)];
+  const entry = readExcludes()[repoKey(repo)];
   const paths = entry && Array.isArray(entry.paths) ? entry.paths : [];
   return paths.flatMap((p) => ['--exclude', p]);
 }
 
-function submodulePaths(repo) {
-  const file = join(repo, '.gitmodules');
-  if (!existsSync(file)) return [];
-  return readFileSync(file, 'utf8')
-    .split(/\r?\n/)
-    .filter((line) => line.trim().startsWith('path ='))
-    .map((line) => line.split('=')[1].trim().replace(/\\/g, '/'))
-    .filter(Boolean);
+// Every checker exports the same object. Sorting is by the original CLI order
+// first, then by filename, so adding a checker can never reshuffle the report.
+async function loadChecks() {
+  let files = [];
+  try {
+    // Files starting with '_' are shared helpers (e.g. _git-blobs.mjs), not
+    // checkers; importing one as a checker would take the whole gate down.
+    files = readdirSync(CHECKS_DIR).filter((f) => f.endsWith('.mjs') && !f.startsWith('_')).sort();
+  } catch {
+    return [];
+  }
+  const mods = await Promise.all(files.map(async (f) => {
+    const mod = (await import(pathToFileURL(join(CHECKS_DIR, f)).href)).default;
+    if (!mod || typeof mod.name !== 'string' || typeof mod.run !== 'function') {
+      throw new Error('checkup: invalid checker in bin/checks/' + f);
+    }
+    return Object.assign({ file: f }, mod);
+  }));
+  mods.sort((a, b) => {
+    const ia = CHECK_ORDER.indexOf(a.name);
+    const ib = CHECK_ORDER.indexOf(b.name);
+    if (ia !== -1 || ib !== -1) {
+      if (ia === -1) return 1;
+      if (ib === -1) return -1;
+      return ia - ib;
+    }
+    return a.name.localeCompare(b.name);
+  });
+  const seen = new Set();
+  for (const m of mods) {
+    if (seen.has(m.name)) throw new Error('checkup: duplicate checker name ' + m.name);
+    seen.add(m.name);
+  }
+  return mods;
 }
 
-function detect(repo) {
-  const d = { js: false, ts: false, python: false, package: false, workflows: [] };
-  if (has(repo, 'package.json')) {
-    d.js = true;
-    d.package = true;
-    d.ts = has(repo, 'tsconfig.json');
-    try {
-      const pj = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8'));
-      if (!d.ts) {
-        const blob = Object.keys(pj.devDependencies || {}).join(' ') + ' ' + Object.keys(pj.dependencies || {}).join(' ');
-        d.ts = /typescript/.test(blob) && has(repo, 'tsconfig.json');
-      }
-    } catch { /* unreadable manifest is a finding elsewhere */ }
+function checkerList(repo, d, checks, slow) {
+  const list = [];
+  for (const c of checks) {
+    if (typeof c.detect === 'function' && !c.detect(d)) continue;
+    list.push({
+      name: c.name,
+      tier: c.tier === 'slow' ? 'slow' : 'fast',
+      advisory: Boolean(c.advisory),
+      portable: c.portable !== false,
+      fn: async () => {
+        // Record the real argv this check executed, not a reconstruction from
+        // its name. Git plumbing in commitRange is not a repro command.
+        const calls = [];
+        const started = performance.now();
+        let measured = 0;
+        const ctx = {
+          run: async (cmd, argv, opts) => {
+            calls.push([cmd, argv, opts]);
+            const r = await run(cmd, argv, opts);
+            measured += Number.isFinite(r.ms) ? r.ms : 0;
+            return r;
+          },
+          policy: POLICY,
+          hooks: ROOT,
+          repoExcludes,
+          slow,
+          tracked: d.files,
+        };
+        const result = await c.run(repo, d, ctx);
+        const call = [...calls].reverse().find((x) => x[0] !== 'git') || calls[calls.length - 1];
+        // Wall time catches synchronous work (a git cat-file loop, a byte
+        // scan) that a sum of spawned-process times would hide. The larger of
+        // the two is the honest cost of this check.
+        const wall = Math.round(performance.now() - started);
+        return Object.assign({}, result, {
+          call,
+          ms: Math.max(wall, measured || 0, Number.isFinite(result.ms) ? result.ms : 0),
+        });
+      },
+    });
   }
-  d.python = has(repo, 'pyproject.toml') || has(repo, 'requirements.txt');
-  const wf = join(repo, '.github', 'workflows');
-  if (existsSync(wf)) d.workflows = readdirSync(wf).filter((f) => /\.ya?ml$/.test(f)).map((f) => join(wf, f));
-  return d;
+  return list;
 }
 
-async function commitRange(repo) {
-  const up = await run('git', ['rev-parse', '--verify', '--quiet', 'origin/main'], { cwd: repo });
-  if (up.ok) {
-    const n = await run('git', ['rev-list', '--count', 'origin/main..HEAD'], { cwd: repo });
-    if (Number(n.out || 0) > 0) return 'origin/main..HEAD';
+async function applyFixes(repo, d) {
+  let n = 0;
+  if (d.python) { await run('ruff', ['format', '--config', join(POLICY, 'ruff.toml'), '.'], { cwd: repo }); n++; }
+  if (d.js || d.ts) { await run('markdownlint-cli2', ['--config', join(POLICY, 'markdownlint-cli2.jsonc'), '--fix'], { cwd: repo, timeout: 120000 }); n++; }
+  return n;
+}
+
+async function listRepos(opts) {
+  if (opts.paths.length) return opts.paths.map((p) => p.replace(/[\\/]+$/, ''));
+  if (opts.here) {
+    const top = await run('git', ['rev-parse', '--show-toplevel'], { cwd: process.cwd() });
+    return top.ok && top.out ? [top.out.trim()] : [];
   }
-  const parent = await run('git', ['rev-parse', '--verify', '--quiet', 'HEAD~1'], { cwd: repo });
-  return parent.ok ? 'HEAD~1..HEAD' : '-1';
+  const repos = [];
+  for (const root of ROOTS) {
+    noteArchives(join(dirname(root), 'archive'));
+    if (!existsSync(root)) continue;
+    for (const name of readdirSync(root)) {
+      if (name === 'archive') { noteArchives(join(root, name)); continue; }
+      if (SKIP_DIRS.has(name)) continue;
+      const full = join(root, name);
+      try { if (!statSync(full).isDirectory()) continue; } catch { continue; }
+      if (existsSync(join(full, '.git'))) repos.push(full);
+    }
+  }
+  if (opts.changed) {
+    const flags = await Promise.all(repos.map((r) => run('git', ['status', '--porcelain'], { cwd: r })));
+    return repos.filter((repo, i) => (flags[i].out || '').length > 0);
+  }
+  return repos;
 }
 
 // Pre-commit path: only the files in this commit, so the hook is fast and never
@@ -243,91 +443,125 @@ async function stagedPass(repo) {
   return bad.length ? 1 : 0;
 }
 
-function checkerList(repo) {
-  const d = detect(repo);
-  const list = [];
-  const add = (name, fn, advisory) => list.push({ name, fn, advisory: Boolean(advisory) });
-
-  add('commit', async () => run('node', [join(HERE, 'commit-lint.mjs'), '--range', await commitRange(repo)], { cwd: repo }));
-  // Submodule trees belong to their own projects: keep their spellings out.
-  const subExcludes = [...submodulePaths(repo).flatMap((p) => ['--exclude', p]), ...repoExcludes(repo)];
-  add('typos', () => run('typos', ['--config', join(POLICY, 'typos.toml'), ...subExcludes, '.'], { cwd: repo }));
-  add('markdown', () => run('markdownlint-cli2', ['--config', join(POLICY, 'markdownlint-cli2.jsonc')], { cwd: repo, timeout: 60000 }));
-
-  if (d.js || d.ts) {
-    add('oxlint', () => run('oxlint', ['-c', join(POLICY, 'oxlint.json'), '.'], { cwd: repo, timeout: 60000 }));
-  }
-  if (d.ts) {
-    add('types', () => run('tsgo', ['--noEmit', '-p', 'tsconfig.json'], { cwd: repo, timeout: 300000 }));
-  }
-  if (d.python) {
-    add('ruff', () => run('ruff', ['check', '--config', join(POLICY, 'ruff.toml'), '.'], { cwd: repo }));
-    // Format drift is a note, not a gate: whitespace churn must never block a commit.
-    add('ruff-format', () => run('ruff', ['format', '--config', join(POLICY, 'ruff.toml'), '--check', '.'], { cwd: repo }), true);
-  }
-  if (d.workflows.length) {
-    // -shellcheck= keeps the finding set identical on Windows and on a runner,
-    // where shellcheck is preinstalled and would invent findings the machine never sees.
-    add('actionlint', () => run('actionlint', ['-shellcheck=', ...d.workflows], { cwd: repo }));
-    add('zizmor', () => run('zizmor', ['--config', join(POLICY, 'zizmor.yml'), '--offline', '.github/workflows'], { cwd: repo, timeout: 60000 }));
-  }
-  return list;
-}
-
-async function applyFixes(repo) {
-  const d = detect(repo);
-  let n = 0;
-  if (d.python) { await run('ruff', ['format', '--config', join(POLICY, 'ruff.toml'), '.'], { cwd: repo }); n++; }
-  if (d.js || d.ts) { await run('markdownlint-cli2', ['--config', join(POLICY, 'markdownlint-cli2.jsonc'), '--fix'], { cwd: repo, timeout: 120000 }); n++; }
-  return n;
-}
-
-async function listRepos(opts) {
-  if (opts.paths.length) return opts.paths.map((p) => p.replace(/[\\/]+$/, ''));
-  if (opts.here) {
-    const top = await run('git', ['rev-parse', '--show-toplevel'], { cwd: process.cwd() });
-    return top.ok && top.out ? [top.out.trim()] : [];
-  }
-  const repos = [];
+// A baseline key with no repository on disk is history, not debt. Report it
+// as stale; never remove it automatically, because an unmounted repo may come
+// back and its history must survive.
+async function staleBaselineKeys(baseline) {
+  const onDisk = new Set();
+  const dirs = [];
   for (const root of ROOTS) {
-    if (!existsSync(root)) continue;
     if (!existsSync(root)) continue;
     for (const name of readdirSync(root)) {
       if (SKIP_DIRS.has(name)) continue;
       const full = join(root, name);
-      try { if (!statSync(full).isDirectory()) continue; } catch { continue; }
-      if (existsSync(join(full, '.git'))) repos.push(full);
+      try { if (!existsSync(join(full, '.git'))) continue; } catch { continue; }
+      dirs.push(full);
+      onDisk.add(name);
     }
   }
-  if (opts.changed) {
-    const flags = await Promise.all(repos.map((r) => run('git', ['status', '--porcelain'], { cwd: r })));
-    return repos.filter((repo, i) => (flags[i].out || '').length > 0);
-  }
-  return repos;
+  await Promise.all(dirs.map(async (dir) => {
+    const up = await run('git', ['remote', 'get-url', 'origin'], { cwd: dir });
+    const id = parseIdentity(up.ok ? up.out : '');
+    if (id) { onDisk.add(id.full); onDisk.add(id.short); }
+  }));
+  return Object.keys(baseline).filter((k) => !onDisk.has(k));
+}
+
+const KNOWN_FLAGS = new Set([
+  '-h', '--help', '--here', '--staged', '--slow', '--portable', '--only',
+  '--json', '--baseline', '--quiet', '--fix', '--clean', '--changed', '--new-only',
+]);
+
+function printHelp() {
+  console.log('Usage: node bin/checkup.mjs [options] [<path> [<path> ...]]');
+  console.log('');
+  console.log('node bin/checkup.mjs                         # every discovered repo');
+  console.log('node bin/checkup.mjs <path> [<path> ...]     # named repos; paths are positional');
+  console.log('node bin/checkup.mjs . --here                # current git work tree');
+  console.log('node bin/checkup.mjs --staged                # pre-commit: staged, non-binary files');
+  console.log('node bin/checkup.mjs --only typos,markdown   # restrict the checker set');
+  console.log('node bin/checkup.mjs --slow                  # add go vet and cargo clippy');
+  console.log('node bin/checkup.mjs --portable              # skip non-portable checks');
+  console.log('node bin/checkup.mjs --json                  # machine-readable report');
+  console.log('node bin/checkup.mjs --baseline              # record current failing check names');
+  console.log('node bin/checkup.mjs --quiet                 # omit the per-repo table');
+  console.log('');
+  console.log('--clean                                      # exits 1 when a run describes a dirty tree');
+  console.log('--fix                                        # applies safe autofixes first');
+  console.log('--changed                                    # limits discovery to repos with uncommitted changes');
+  console.log('--new-only                                   # prints each fresh fingerprint');
+  console.log('-h, --help                                   # print this help and exit without touching a repository');
+  console.log('FLEET_SLOW=1                                 # same as --slow for one command');
+  console.log('Paths are positional arguments; there is no --paths flag.');
+}
+
+async function fleetStamp() {
+  const head = await run('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT });
+  const status = await run('git', ['status', '--porcelain'], { cwd: ROOT });
+  return (head.ok && head.out ? head.out.trim() : 'unknown')
+    + ((status.out || '').trim() ? '-dirty' : '');
+}
+
+// A repo's row is the wall window its checks occupied, not the sum of their
+// wall times: concurrent checks overlap, so a sum would disagree with the run
+// total by a factor nobody can explain from the output.
+function repoMs(repo, results, probes) {
+  const mine = results.filter((r) => r.repo === repo);
+  const checks = mine.length
+    ? Math.max(...mine.map((r) => r.ended)) - Math.min(...mine.map((r) => r.started))
+    : 0;
+  return Math.round(checks + (probes.get(repo) || 0));
 }
 
 async function main() {
   const opts = parseArgs();
+  // Help and flag validation touch nothing: no discovery, no git, no writes.
+  if (opts.help) { printHelp(); return 0; }
+  const unknown = process.argv.slice(2).find((a) => a.startsWith('-') && !KNOWN_FLAGS.has(a));
+  if (unknown) {
+    console.log('checkup: unknown flag ' + unknown + '; see --help');
+    return 1;
+  }
   const repos = await listRepos(opts);
   if (!repos.length) { console.log('checkup: no repositories found'); return 0; }
-  const baseline = readBaseline();
-
+  // The hook path never loads checkers: a half-written module must not break
+  // commits in repos that do not own that file.
   if (opts.staged) return await stagedPass(repos[0]);
+
+  const checks = await loadChecks();
+  const fleetSha = await fleetStamp();
+  const slow = opts.slow || process.env.FLEET_SLOW === '1';
+  await Promise.all(repos.map(resolveKey));
+  const facts = new Map(await Promise.all(repos.map(async (r) => [r, await detect(r)])));
+  const baseline = readBaseline();
 
   const jobs = [];
   for (const repo of repos) {
-    if (opts.fix) await applyFixes(repo);
-    for (const c of checkerList(repo)) {
+    const d = facts.get(repo);
+    if (opts.fix) await applyFixes(repo, d);
+    for (const c of checkerList(repo, d, checks, slow)) {
       if (opts.only && !opts.only.includes(c.name)) continue;
-      if (opts.portable && PORTABLE_SKIP.has(c.name)) continue;
+      if (opts.portable && !c.portable) continue;
+      if (!slow && c.tier === 'slow') continue;
       jobs.push({ repo, name: c.name, fn: c.fn, advisory: c.advisory });
     }
   }
 
   const t0 = performance.now();
   const results = await Promise.all(jobs.map(async (j) => {
+    const started = performance.now();
     const r = await j.fn();
-    const fps = r.ok === false ? fingerprints(j.name, r.out) : [];
+    const ended = performance.now();
+    const full = r.out || '';
+    const fps = r.ok === false ? fingerprints(j.name, full) : [];
+    const lines = findingLines(full);
+    const count = lines.length;
+    const all = full.split(/\r?\n/);
+    const truncated = all.length > 30;
+    const cmd = reproCommand(r.call);
+    const out = truncated
+      ? all.slice(0, 30).join('\n') + '\n... ' + Math.max(0, count - 30) + ' more (run: ' + cmd + ')'
+      : full;
     // Debt is recorded per check, not per finding: a checker that already fails
     // in a repository is known, and the gate fires the moment a passing check
     // fails or a known one changes its finding count. Per-finding baselines were
@@ -335,9 +569,8 @@ async function main() {
     const knownChecks = new Set(baseline[repoKey(j.repo)] || []);
     const known = knownChecks.has(j.name);
     const fresh = r.ok === false && !j.advisory && !known ? fps : [];
-    return { repo: j.repo, name: j.name, fps, fresh, known, ...r };
+    return { repo: j.repo, ...r, name: j.name, full, fps, fresh, known, count, truncated, cmd, out, started, ended };
   }));
-  const totalMs = Math.round(performance.now() - t0);
 
   const skipped = results.filter((r) => r.skipped);
   const failures = results.filter((r) => r.ok === false);
@@ -361,34 +594,51 @@ async function main() {
   // working copy and commit a different file; only this flag makes that visible.
   const dirty = {};
   const behindBy = {};
-  if (!opts.staged) {
-    for (const repo of repos) {
-      const st = await run('git', ['status', '--porcelain'], { cwd: repo });
-      dirty[repoKey(repo)] = Boolean((st.out || '').trim());
-      // A checkout that has not pulled is clean by the test above but describes an
-      // older main, so the two states must not share one word.
-      const behind = await run('git', ['rev-list', '--count', 'HEAD..@{u}'], { cwd: repo });
-      behindBy[repoKey(repo)] = behind.ok ? Number((behind.out || '0').trim()) : 0;
-    }
+  const probeMs = new Map();
+  for (const repo of repos) {
+    const probeStart = performance.now();
+    const st = await run('git', ['status', '--porcelain'], { cwd: repo });
+    dirty[repoKey(repo)] = Boolean((st.out || '').trim());
+    // A checkout that has not pulled is clean by the test above but describes an
+    // older main, so the two states must not share one word.
+    const behind = await run('git', ['rev-list', '--count', 'HEAD..@{u}'], { cwd: repo });
+    behindBy[repoKey(repo)] = behind.ok ? Number((behind.out || '0').trim()) : 0;
+    probeMs.set(repo, performance.now() - probeStart);
   }
+
+  const noRemoteCount = repos.filter((r) => !keyInfo(r).hasRemote).length;
+  const stale = await staleBaselineKeys(baseline);
+  // The run total includes the dirty/behind probes above, not just checkers.
+  const totalMs = Math.round(performance.now() - t0);
 
   if (opts.json) {
     const report = repos.map((repo) => {
       const mine = results.filter((r) => r.repo === repo);
+      const info = keyInfo(repo);
       return {
-        repo: repoKey(repo),
+        repo: info.key,
+        repoKey: info.key,
+        repoKeySource: info.source,
+        noRemote: !info.hasRemote,
         ok: !mine.some((r) => r.fresh && r.fresh.length),
-        dirty: dirty[repoKey(repo)] || false,
-        behindBy: behindBy[repoKey(repo)] || 0,
+        dirty: dirty[info.key] || false,
+        behindBy: behindBy[info.key] || 0,
         checks: mine.map((r) => ({
-          name: r.name, ok: r.ok === true, newFindings: r.fresh ? r.fresh.length : 0, skipped: Boolean(r.skipped), ms: r.ms,
+          name: r.name, ok: r.ok === true,
+          count: r.count, truncated: r.truncated, cmd: r.cmd,
+          newFindings: r.fresh ? r.fresh.length : 0, skipped: Boolean(r.skipped), ms: Number.isFinite(r.ms) ? r.ms : 0,
           reason: r.reason,
-          out: r.ok === false ? (r.out || '').split('\n').slice(0, 30).join('\n') : undefined,
+          out: r.ok === false ? r.out : undefined,
         })),
-        ms: mine.reduce((s, r) => s + r.ms, 0),
+        ms: repoMs(repo, results, probeMs),
       };
     });
-    console.log(JSON.stringify({ totalMs, repos: report.length, checks: results.length - skipped.length, known: knownCount, fresh: freshCount, report }, null, 2));
+    console.log(JSON.stringify({
+      totalMs, fleetSha, repos: report.length, checks: results.length - skipped.length,
+      known: knownCount, fresh: freshCount,
+      noRemote: noRemoteCount, staleKeys: stale, skippedArchives: [...skippedArchives].sort(),
+      report,
+    }, null, 2));
     return freshCount ? 1 : 0;
   }
 
@@ -404,16 +654,26 @@ async function main() {
       const rows = entry[1];
       const bad = rows.filter((r) => r.fresh && r.fresh.length);
       const debt = rows.filter((r) => r.ok === false && !(r.fresh && r.fresh.length));
-      const ms = rows.reduce((s, r) => s + r.ms, 0);
+      const ms = repoMs(rows[0].repo, results, probeMs);
       const label = bad.length ? 'FAIL' : debt.length ? 'debt' : 'ok  ';
-      console.log('  ' + label + '  ' + name.padEnd(30) + String(rows.length).padStart(2) + ' checks ' + String(ms).padStart(5) + 'ms');
-      for (const b of bad) console.log('            ' + b.name + ' (' + b.fresh.length + ' new): ' + summarize(b.out).slice(0, 160));
+      const noRemote = !keyInfo(rows[0].repo).hasRemote ? '  no remote: keyed as ' + name : '';
+      console.log('  ' + label + '  ' + name.padEnd(30) + String(rows.length).padStart(2) + ' checks ' + String(ms).padStart(5) + 'ms' + noRemote);
+      for (const b of bad) {
+        console.log('            ' + b.name + ' (' + b.fresh.length + ' new, ' + b.count + ' findings): ' + summarize(b.full).slice(0, 160));
+        if (b.truncated) console.log('              repro: ' + b.cmd);
+      }
+      for (const dbt of debt) {
+        if (dbt.truncated) console.log('            ' + dbt.name + ': ' + dbt.count + ' findings (known)\n              repro: ' + dbt.cmd);
+      }
     }
     console.log('');
   }
 
-  console.log('checkup: ' + (results.length - skipped.length) + ' checks, ' + repos.length + ' repos, ' + totalMs + 'ms, ' + freshCount + ' new, ' + knownCount + ' known, ' + skipped.length + ' skipped');
+  console.log('checkup: ' + (results.length - skipped.length) + ' checks, ' + repos.length + ' repos, ' + fleetSha + ', ' + freshCount + ' new, ' + knownCount + ' known, ' + skipped.length + ' skipped, ' + (totalMs / 1000).toFixed(1) + 's');
   if (skipped.length) console.log('checkup: install to enable -> ' + [...new Set(skipped.map((s) => s.name))].join(', '));
+  if (skippedArchives.size) console.log('checkup: skipped (archive): ' + [...skippedArchives].sort().join(', '));
+  if (noRemoteCount) console.log('checkup: ' + noRemoteCount + ' repo' + (noRemoteCount === 1 ? '' : 's') + ' keyed without a remote');
+  for (const k of stale) console.log('checkup: ' + k + ': stale baseline, no repository');
   const behindNames = Object.entries(behindBy).filter(([, v]) => v > 0).map(([k, v]) => k + ' (' + v + ' behind)');
   if (behindNames.length) console.log('checkup: ' + behindNames.length + ' repo(s) have not pulled, so this run describes an older main: ' + behindNames.join(', '));
   const dirtyNames = Object.entries(dirty).filter(([, v]) => v).map(([k]) => k);

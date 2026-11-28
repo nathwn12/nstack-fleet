@@ -5,7 +5,7 @@
 //
 //   node test/run.mjs
 
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -213,6 +213,24 @@ try {
     if (a !== b) throw new Error("'.' gave " + a + ', the absolute path gave ' + b);
     if (a !== basename(dirty)) throw new Error('key was ' + a + ', expected ' + basename(dirty));
   });
+
+  // A new checker can add its own test file without editing this runner. Every
+  // git call the child makes inherits a disabled hook path, so this suite never
+  // depends on the machine-level hook it is testing.
+  console.log('test files');
+  const fleet = join(HERE, '..');
+  const env = {
+    ...process.env,
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'core.hooksPath',
+    GIT_CONFIG_VALUE_0: '',
+  };
+  const files = readdirSync(HERE).filter((f) => f.endsWith('.test.mjs')).sort();
+  for (const file of files) {
+    check(file, () => {
+      node([join(HERE, file)], { cwd: fleet, env });
+    });
+  }
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
