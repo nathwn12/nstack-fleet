@@ -47,6 +47,7 @@ function parseArgs() {
   return {
     paths: a.filter((x, i) => !x.startsWith('--') && a[i - 1] !== '--only'),
     json: has('--json'),
+    clean: has('--clean'),
     fix: has('--fix'),
     changed: has('--changed'),
     here: has('--here'),
@@ -356,12 +357,23 @@ async function main() {
     console.log('checkup: baseline recorded for ' + repos.length + ' repos, ' + failures.length + ' known failing checks');
   }
 
+  // A gate run describes the tree it read, not the commit. A worker can lint the
+  // working copy and commit a different file; only this flag makes that visible.
+  const dirty = {};
+  if (!opts.staged) {
+    for (const repo of repos) {
+      const st = await run('git', ['status', '--porcelain'], { cwd: repo });
+      dirty[repoKey(repo)] = Boolean((st.out || '').trim());
+    }
+  }
+
   if (opts.json) {
     const report = repos.map((repo) => {
       const mine = results.filter((r) => r.repo === repo);
       return {
         repo: repoKey(repo),
         ok: !mine.some((r) => r.fresh && r.fresh.length),
+        dirty: dirty[repoKey(repo)] || false,
         checks: mine.map((r) => ({
           name: r.name, ok: r.ok === true, newFindings: r.fresh ? r.fresh.length : 0, skipped: Boolean(r.skipped), ms: r.ms,
           reason: r.reason,
@@ -396,6 +408,11 @@ async function main() {
 
   console.log('checkup: ' + (results.length - skipped.length) + ' checks, ' + repos.length + ' repos, ' + totalMs + 'ms, ' + freshCount + ' new, ' + knownCount + ' known, ' + skipped.length + ' skipped');
   if (skipped.length) console.log('checkup: install to enable -> ' + [...new Set(skipped.map((s) => s.name))].join(', '));
+  const dirtyNames = Object.entries(dirty).filter(([, v]) => v).map(([k]) => k);
+  if (dirtyNames.length) {
+    console.log('checkup: ' + dirtyNames.length + ' repo(s) have uncommitted changes, so this run describes the tree, not the commit: ' + dirtyNames.join(', '));
+    if (opts.clean) return 1;
+  }
   if (opts.newOnly) {
     for (const f of freshChecks) {
       for (const fp of f.fresh) console.log('  new: ' + basename(f.repo) + ' [' + f.name + '] ' + fp);

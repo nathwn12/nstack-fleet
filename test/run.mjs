@@ -176,6 +176,24 @@ try {
     if (!failed) throw new Error('staged misspelling passed the pre-commit gate');
   });
 
+  // A gate run describes the tree it read. oc-templates shipped a committed file
+  // that never passed its own audit while every local run said green.
+  check('an uncommitted change fails the clean check', () => {
+    const drift = fixture(root, 'drift', {
+      'README.md': '# Fixture\n\nA clean paragraph.\n',
+    });
+    initRepo(drift, 'feat(test): add the drift fixture');
+    writeFileSync(join(drift, 'README.md'), '# Fixture\n\nA paragraph edited but not committed.\n', 'utf8');
+    let failed = false;
+    try {
+      node([join(BIN, 'checkup.mjs'), drift, '--clean'], { stdio: 'pipe' });
+    } catch (err) {
+      failed = true;
+      if (err.status !== 1) throw new Error('expected exit 1, got ' + err.status);
+    }
+    if (!failed) throw new Error('uncommitted changes passed --clean');
+  });
+
   // The defect that made three CI runs red: '.' resolved to a key of '.'.
   // A fixture with findings exits 1, so read stdout off the failure rather than
   // letting execFileSync throw before the report is parsed.
