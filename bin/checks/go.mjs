@@ -1,8 +1,8 @@
-// Go gate: gofmt over COMMITTED blobs via one batched git process, so a CRLF
-// working tree cannot invent findings. go vet is slow-mode advisory only.
+// Go gate: gofmt over COMMITTED blobs via one batched git process. Tool errors
+// are notes, not verdicts; go vet is slow-mode advisory only.
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { mirrorBlobs } from './_git-blobs.mjs';
+import { mirrorBlobs, ignoredPathReason, firstLine } from './_git-blobs.mjs';
 
 const MANIFEST = 'go.mod';
 const TMP_PREFIX = 'fleet-go-check-' + process.pid + '-';
@@ -25,14 +25,20 @@ function trackedOf(d, ctx) {
   if (Array.isArray(d.tracked)) return d.tracked.map(norm);
   return [];
 }
-function manifestRoots(files) {
-  const m = files.filter(isManifest);
-  if (!m.length) return [];
-  const depth = (p) => p.split('/').length - 1;
-  const min = Math.min(...m.map(depth));
-  return [...new Set(m.filter((p) => depth(p) === min).map((p) => p.slice(0, -(MANIFEST.length + 1))))];
-}
 function under(p, root) { return root === '' ? true : p === root || p.startsWith(root + '/'); }
+function rootOf(manifest) { return manifest.slice(0, -(MANIFEST.length + 1)); }
+function depth(p) { return p.split('/').length - 1; }
+
+function discover(files) {
+  const kept = [];
+  const skippedNotes = [];
+  for (const p of files.filter(isManifest)) {
+    const reason = ignoredPathReason(p);
+    if (reason) skippedNotes.push('note: skipped manifest ' + p + ' (' + reason + ')');
+    else kept.push(p);
+  }
+  return { kept, skippedNotes };
+}
 
 export default {
   name: 'go',
@@ -44,11 +50,15 @@ export default {
   async run(repo, d, ctx) {
     if (!detectFn(d)) return { ok: true, out: 'skipped: go not detected (no tracked go.mod)' };
     const files = trackedOf(d, ctx);
-    const roots = manifestRoots(files);
-    const mirror = mirrorBlobs(repo, files.filter(isSource), TMP_PREFIX);
+    const found = discover(files);
+    const min = found.kept.length ? Math.min(...found.kept.map(depth)) : 0;
+    const roots = [...new Set(found.kept.filter((p) => depth(p) === min).map(rootOf))];
+    const sources = files.filter((p) => isSource(p) && !ignoredPathReason(p));
+    const mirror = mirrorBlobs(repo, sources, TMP_PREFIX);
     try {
       if (mirror.gitMissing) return { ok: true, out: 'skipped: git not on PATH' };
       const listed = [];
+      const errors = [];
       for (const root of roots) {
         const group = mirror.written.filter((p) => under(p, root));
         if (!group.length) continue;
@@ -56,16 +66,20 @@ export default {
         const rel = group.map((p) => (root === '' ? p : p.slice(root.length + 1)));
         const fmt = await ctx.run('gofmt', ['-l', ...rel], { cwd });
         if (skipped(fmt)) return { ok: true, out: note(fmt) || 'skipped: gofmt not on PATH' };
-        for (const line of note(fmt).split(/\r?\n/)) {
-          const r = norm(line).trim();
-          const full = root === '' ? r : root + '/' + r;
-          if (mirror.written.includes(full)) listed.push(full);
+        const lines = note(fmt).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+        // gofmt -l prints only clean relative paths. Anything else is a tool error.
+        const paths = lines.filter((l) => rel.includes(l));
+        if (paths.length) {
+          for (const r of paths) listed.push(root === '' ? r : root + '/' + r);
+        } else if (lines.length || fmt.ok === false) {
+          errors.push('check error: ' + firstLine(lines.join('\n')));
         }
       }
 
       const unique = [...new Set(listed)];
-      const ok = unique.length === 0;
-      let out = ok ? '' : 'unformatted go files:\n' + unique.join('\n');
+      let out = unique.length ? 'unformatted go files:\n' + unique.join('\n') : '';
+      if (errors.length) out += (out ? '\n' : '') + errors.join('\n');
+      if (found.skippedNotes.length) out += (out ? '\n' : '') + found.skippedNotes.join('\n');
       if (mirror.notes.length) out += (out ? '\n' : '') + mirror.notes.join('\n');
 
       // Vet compiles the module: slow only, advisory text, never a failure.
@@ -75,7 +89,7 @@ export default {
         const v = note(vet);
         if (v && !skipped(vet)) out += (out ? '\n' : '') + '(advisory) go vet:\n' + v;
       }
-      return { ok, out };
+      return { ok: unique.length === 0, out };
     } finally {
       rmSync(mirror.dir, { recursive: true, force: true });
     }

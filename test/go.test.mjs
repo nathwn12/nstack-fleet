@@ -192,6 +192,25 @@ try {
     const res = await go.run(good, facts(good), ctx);
     if (res.ok !== true || !/advisory/.test(res.out)) throw new Error('vet blocked: ' + JSON.stringify(res));
   });
+  const fixtureGo = makeRepo('fixture-go', {
+    'go.mod': mod,
+    'good.go': 'package main\n\nfunc main() {}\n',
+    'fixtures/x/go.mod': mod,
+    'fixtures/x/bad.go': 'package main\nfunc  bad( ) {}\n',
+  });
+  await check('a fixture go.mod is skipped and named', async () => {
+    const res = await go.run(fixtureGo, facts(fixtureGo), makeCtx());
+    if (res.ok !== true) throw new Error('fixture failed the repo: ' + JSON.stringify(res));
+    if (!res.out.includes('fixtures/x/go.mod') || !/segment fixtures/.test(res.out)) throw new Error('skip note missing: ' + res.out);
+  });
+
+  await check('gofmt drift fails but a gofmt tool error is only a note', async () => {
+    const drift = await go.run(bad, facts(bad), makeCtx({ tools: { gofmt: () => ({ ok: true, out: 'bad.go' }) } }));
+    if (drift.ok !== false || !drift.out.includes('bad.go')) throw new Error('drift missed: ' + JSON.stringify(drift));
+    const err = await go.run(bad, facts(bad), makeCtx({ tools: { gofmt: () => ({ ok: false, out: 'bad.go:3:1: expected declaration, found x' }) } }));
+    if (err.ok !== true || !/^check error:/.test(err.out)) throw new Error('tool error blocked: ' + JSON.stringify(err));
+  });
+
 } finally {
   rmSync(root, { recursive: true, force: true });
   rmSync(emptyPath, { recursive: true, force: true });

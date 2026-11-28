@@ -158,6 +158,63 @@ try {
     const res = await rust.run(good, facts(good), ctx);
     if (res.ok !== true || !/advisory/.test(res.out)) throw new Error('clippy blocked: ' + JSON.stringify(res));
   });
+  const wsFiles = {
+    'Cargo.toml': '[package]\nname = "root"\nversion = "0.1.0"\nedition = "2021"\n\n[workspace]\nmembers = ["crate"]\n',
+    'crate/Cargo.toml': manifest,
+    'src/lib.rs': 'pub fn root() {}\n',
+    'crate/src/lib.rs': 'pub fn hi() {}\n',
+    'fixtures/repo-layout/ecosystem/Cargo.toml': manifest,
+    'fixtures/repo-layout/ecosystem/rust-toolchain.toml': '[toolchain]\n',
+  };
+  const ws = makeRepo('workspace-fixture', wsFiles);
+  await check('fixture manifests and toolchains are reported but not run', async () => {
+    const ctx = makeCtx();
+    const realRun = ctx.run;
+    let fmtCalls = 0;
+    ctx.run = (cmd, args, opts) => {
+      if (cmd === 'cargo' && args[0] === 'fmt') fmtCalls += 1;
+      return realRun(cmd, args, opts);
+    };
+    const res = await rust.run(ws, facts(ws), ctx);
+    if (res.ok !== true) throw new Error('fixture caused a verdict: ' + JSON.stringify(res));
+    if (!res.out.includes('fixtures/repo-layout/ecosystem/Cargo.toml') || !/segment fixtures/.test(res.out)) {
+      throw new Error('skipped manifest not named: ' + res.out);
+    }
+    if (fmtCalls !== 1) throw new Error('formatter invoked ' + fmtCalls + ' times');
+  });
+
+  const wsBad = makeRepo('workspace-fixture-bad', { ...wsFiles, 'crate/src/lib.rs': badRs });
+  await check('real drift fails while the fixture stays a note', async () => {
+    const res = await rust.run(wsBad, facts(wsBad), makeCtx());
+    if (res.ok !== false) throw new Error('drift passed: ' + JSON.stringify(res));
+    const diffs = res.out.split(/\r?\n/).filter((l) => l.startsWith('Diff in '));
+    if (!diffs.some((l) => l.includes('crate/src/lib.rs'))) throw new Error('drift file missing: ' + res.out);
+    if (diffs.some((l) => l.includes('fixtures/'))) throw new Error('fixture reported as drift: ' + res.out);
+  });
+
+  const vendored = makeRepo('vendored', {
+    'Cargo.toml': '[package]\nname = "root"\nversion = "0.1.0"\nedition = "2021"\n\n[workspace]\n',
+    'src/main.rs': goodRs,
+    'vendor/foo/Cargo.toml': manifest,
+    'vendor/foo/src/lib.rs': badRs,
+    'third_party/bar/Cargo.toml': manifest,
+    'third_party/bar/src/lib.rs': badRs,
+  });
+  await check('vendor and third_party manifests are never run', async () => {
+    const res = await rust.run(vendored, facts(vendored), makeCtx());
+    if (res.ok !== true) throw new Error('vendored drift failed the repo: ' + JSON.stringify(res));
+    if (!res.out.includes('vendor/foo/Cargo.toml') || !res.out.includes('third_party/bar/Cargo.toml')) {
+      throw new Error('skipped manifests not named: ' + res.out);
+    }
+    if (/Diff in/.test(res.out)) throw new Error('vendored file was formatted: ' + res.out);
+  });
+
+  await check('a cargo tool error is a note, not a verdict', async () => {
+    const ctx = makeCtx({ tools: { cargo: () => ({ ok: false, out: "error: could not parse override file: 'rust-toolchain.toml': missing toolchain properties" }) } });
+    const res = await rust.run(good, facts(good), ctx);
+    if (res.ok !== true || !/^check error: error: could not parse/.test(res.out)) throw new Error('tool error blocked: ' + JSON.stringify(res));
+  });
+
 } finally {
   rmSync(root, { recursive: true, force: true });
   rmSync(emptyPath, { recursive: true, force: true });

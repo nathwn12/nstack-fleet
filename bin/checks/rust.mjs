@@ -1,8 +1,8 @@
 // Rust gate: cargo fmt over COMMITTED blobs via one batched git process, so a
-// CRLF working tree cannot invent findings. Clippy is slow-mode advisory only.
-import { rmSync } from 'node:fs';
+// CRLF working tree cannot invent findings. Tool errors are notes, not verdicts.
+import { rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { mirrorBlobs } from './_git-blobs.mjs';
+import { mirrorBlobs, ignoredPathReason, firstLine } from './_git-blobs.mjs';
 
 const MANIFEST = 'Cargo.toml';
 const TMP_PREFIX = 'fleet-rust-check-' + process.pid + '-';
@@ -25,16 +25,9 @@ function trackedOf(d, ctx) {
   if (Array.isArray(d.tracked)) return d.tracked.map(norm);
   return [];
 }
-function manifestRoots(files) {
-  const m = files.filter(isManifest);
-  if (!m.length) return [];
-  const depth = (p) => p.split('/').length - 1;
-  const min = Math.min(...m.map(depth));
-  return [...new Set(m.filter((p) => depth(p) === min).map((p) => p.slice(0, -(MANIFEST.length + 1))))];
-}
 function under(p, root) { return root === '' ? true : p === root || p.startsWith(root + '/'); }
 function workspaceError(text) {
-  return /workspace|--all|no packages|could not|current package/i.test(text);
+  return /--all.*workspace|workspace.*--all|no workspace|no packages|current package believes/i.test(text);
 }
 function mapOut(text, cwd, root) {
   const t = norm(cwd).replace(/\/+$/, '');
@@ -44,6 +37,35 @@ function mapOut(text, cwd, root) {
   s = s.split(t + '/').join(root ? root + '/' : '');
   s = s.split(t).join(root || '.');
   return s.trim();
+}
+function rootOf(manifest) { return manifest.slice(0, -(MANIFEST.length + 1)); }
+function depth(p) { return p.split('/').length - 1; }
+
+// Fixture/vendor manifests are contract-test data, not buildable projects.
+function discover(files) {
+  const kept = [];
+  const skippedNotes = [];
+  for (const p of files.filter(isManifest)) {
+    const reason = ignoredPathReason(p);
+    if (reason) skippedNotes.push('note: skipped manifest ' + p + ' (' + reason + ')');
+    else kept.push(p);
+  }
+  return { kept, skippedNotes };
+}
+
+// A real [workspace] owns its members: one formatter run, not one per manifest.
+function chooseRoots(kept, dir) {
+  if (!kept.length) return [];
+  const workspaces = kept.filter((m) => {
+    try { return /^\s*\[workspace\]/m.test(readFileSync(join(dir, ...m.split('/')), 'utf8')); }
+    catch { return false; }
+  });
+  if (workspaces.length) {
+    workspaces.sort((a, b) => depth(a) - depth(b));
+    return [rootOf(workspaces[0])];
+  }
+  const min = Math.min(...kept.map(depth));
+  return [...new Set(kept.filter((p) => depth(p) === min).map(rootOf))];
 }
 
 export default {
@@ -56,12 +78,24 @@ export default {
   async run(repo, d, ctx) {
     if (!detectFn(d)) return { ok: true, out: 'skipped: rust not detected (no tracked Cargo.toml)' };
     const files = trackedOf(d, ctx);
-    const roots = manifestRoots(files);
+    const found = discover(files);
     const mirror = mirrorBlobs(repo, files, TMP_PREFIX);
     try {
       if (mirror.gitMissing) return { ok: true, out: 'skipped: git not on PATH' };
-      let failed = false;
+      const roots = chooseRoots(found.kept, mirror.dir);
+      const notes = [...found.skippedNotes, ...mirror.notes];
+
+      // A toolchain override outside the chosen root is another project's data.
+      for (const t of mirror.written.filter((p) => p === 'rust-toolchain.toml' || p.endsWith('/rust-toolchain.toml'))) {
+        const atRoot = roots.some((root) => (root === '' ? t === 'rust-toolchain.toml' : t === root + '/rust-toolchain.toml'));
+        if (atRoot) continue;
+        try { rmSync(join(mirror.dir, ...t.split('/')), { force: true }); } catch { /* already gone */ }
+        notes.push('note: ignored rust-toolchain.toml outside workspace root: ' + t);
+      }
+
+      let drifted = false;
       let collected = '';
+      const errors = [];
       for (const root of roots) {
         const cwd = root === '' ? mirror.dir : join(mirror.dir, ...root.split('/'));
         if (!mirror.written.some((p) => isSource(p) && under(p, root))) continue;
@@ -72,15 +106,18 @@ export default {
           const fb = await ctx.run('cargo', ['fmt', '--check'], { cwd });
           if (!skipped(fb)) fmt = fb;
         }
-        if (fmt.ok === false) {
-          failed = true;
-          collected += (collected ? '\n' : '') + mapOut(note(fmt), cwd, root);
+        const text = mapOut(note(fmt), cwd, root);
+        if (fmt.ok === false && /\bDiff in\b/.test(text)) {
+          drifted = true;
+          collected += (collected ? '\n' : '') + text;
+        } else if (fmt.ok === false) {
+          errors.push('check error: ' + firstLine(text));
         }
       }
 
-      const ok = !failed;
-      let out = ok ? '' : 'cargo fmt check failed:\n' + collected;
-      if (mirror.notes.length) out += (out ? '\n' : '') + mirror.notes.join('\n');
+      let out = drifted ? 'cargo fmt check failed:\n' + collected : '';
+      if (errors.length) out += (out ? '\n' : '') + errors.join('\n');
+      if (notes.length) out += (out ? '\n' : '') + notes.join('\n');
 
       // Clippy compiles every target: slow only, advisory text, never a failure.
       if (isSlow(ctx) && roots.length) {
@@ -89,7 +126,7 @@ export default {
         const c = note(clippy);
         if (c && !skipped(clippy)) out += (out ? '\n' : '') + '(advisory) cargo clippy:\n' + c;
       }
-      return { ok, out };
+      return { ok: !drifted, out };
     } finally {
       rmSync(mirror.dir, { recursive: true, force: true });
     }

@@ -89,3 +89,21 @@ export function mirrorBlobs(repo, paths, prefix) {
     throw err;
   }
 }
+
+// Manifest discovery: segment match, never substring. A real directory named
+// my-fixtures-src must stay in scope; a fixture tree must not.
+const IGNORED_SEGMENTS = new Set(['fixtures', 'testdata', 'vendor', 'third_party', 'node_modules']);
+
+export function ignoredPathReason(path) {
+  const parts = norm(path).split('/');
+  for (let i = 0; i < parts.length; i++) {
+    if (IGNORED_SEGMENTS.has(parts[i])) return 'segment ' + parts[i];
+    if (parts[i] === 'tests' && parts[i + 1] === 'fixtures') return 'segment tests/fixtures';
+  }
+  return '';
+}
+
+export function firstLine(text) {
+  const lines = String(text || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  return lines[0] || 'unknown error';
+}
