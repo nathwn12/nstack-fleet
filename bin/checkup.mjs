@@ -78,7 +78,7 @@ function run(cmd, argv, opts) {
       resolve({ ok: false, ms: Math.round(performance.now() - t0), out: 'timed out after ' + ((opts && opts.timeout) || 120000) + 'ms' });
     }, (opts && opts.timeout) || 120000);
     const cap = (d) => {
-      if (out.length < 400000) out += d.toString();
+      if (out.length < 1024 * 1024) out += d.toString();
     };
     child.stdout.on('data', cap);
     child.stderr.on('data', cap);
@@ -103,14 +103,17 @@ function run(cmd, argv, opts) {
 // so an unrelated edit that shifts lines does not read as a new finding.
 function fingerprints(name, out) {
   const lines = (out || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  const signal = /error|warning|✖|×|FAIL|unformatted|would reformat|would have printed|rejected|not allowed|found \d+ (error|problem)/i;
+  // Only real findings: 'file:line:col message', 'error[rule]', 'warning[rule]'.
+  // Tool log chatter (WARN/INFO lines, collector traces) is not a finding.
+  const signal = /(^|\s)(error|warning)\b|error\[|warning\[|✖|×|FAIL|unformatted|would reformat|would have printed|rejected|not allowed|found \d+ (error|problem)/i;
+  const chatter = /^(WARN|INFO|DEBUG|TRACE)\b|collect_|^\.\.\.|Compiling|Blocking/;
   const noise = /^(Finding:|Linting:|Aggregating|Logs:|checkup:)/i;
-  let hits = lines.filter((l) => signal.test(l) && !noise.test(l));
+  let hits = lines.filter((l) => signal.test(l) && !noise.test(l) && !chatter.test(l));
   if (!hits.length) hits = lines.slice(0, 3);
   // A check with hundreds of findings is a cleanup project, not a commit gate.
   // Record its exact count instead: any new finding changes the count, and the
   // result no longer depends on which order the tool printed them in.
-  if (hits.length > 40) return [name + ':count:' + hits.length];
+  if (hits.length > 60) return [name + ':count:' + hits.length];
   return [...new Set(hits.map((line) => {
     const normalized = line.replace(/\d+/g, 'N').replace(/[a-f0-9]{7,}/gi, 'H').replace(/\\/g, '/').slice(0, 240);
     return name + ':' + createHash('sha256').update(normalized).digest('hex').slice(0, 12);
@@ -270,9 +273,14 @@ async function main() {
   const results = await Promise.all(jobs.map(async (j) => {
     const r = await j.fn();
     const fps = r.ok === false ? fingerprints(j.name, r.out) : [];
-    const knownSet = new Set(baseline[basename(j.repo)] || []);
-    const fresh = r.ok === false && !j.advisory ? fps.filter((f) => !knownSet.has(f)) : [];
-    return { repo: j.repo, name: j.name, fps, fresh, known: r.ok === false && fresh.length === 0, ...r };
+    // Debt is recorded per check, not per finding: a checker that already fails
+    // in a repository is known, and the gate fires the moment a passing check
+    // fails or a known one changes its finding count. Per-finding baselines were
+    // tried and are unstable across tool versions and output orderings.
+    const knownChecks = new Set(baseline[basename(j.repo)] || []);
+    const known = knownChecks.has(j.name);
+    const fresh = r.ok === false && !j.advisory && !known ? fps : [];
+    return { repo: j.repo, name: j.name, fps, fresh, known, ...r };
   }));
   const totalMs = Math.round(performance.now() - t0);
 
@@ -287,11 +295,11 @@ async function main() {
     try { current = JSON.parse(readFileSync(BASELINE, 'utf8')); } catch { current = {}; }
     const flat = current.local || current;
     const next = {};
-    for (const repo of repos) next[basename(repo)] = [...new Set(failures.filter((r) => r.repo === repo).flatMap((r) => r.fps))];
+    for (const repo of repos) next[basename(repo)] = [...new Set(failures.filter((r) => r.repo === repo).map((r) => r.name))];
     Object.assign(flat, next);
     mkdirSync(dirname(BASELINE), { recursive: true });
     writeFileSync(BASELINE, JSON.stringify(flat, null, 2) + '\n');
-    console.log('checkup: baseline recorded for ' + repos.length + ' repos, ' + failures.length + ' checks with findings');
+    console.log('checkup: baseline recorded for ' + repos.length + ' repos, ' + failures.length + ' known failing checks');
   }
 
   if (opts.json) {

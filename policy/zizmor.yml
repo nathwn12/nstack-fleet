@@ -2,7 +2,10 @@ rules:
   unpinned-uses:
     config:
       policies:
-        "*": ref-pin
+        # The fleet's own reusable workflow is tracked at main on purpose: a policy
+        # change must land in every repository without a bump per repository.
+        "nathwn12/*": ref-pin
+        "*": hash-pin
   excessive-permissions: {}
   template-injection: {}
   artifact-poisoning: {}
