@@ -22,6 +22,7 @@ import { join, basename, dirname, resolve, delimiter } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import detect from './detect.mjs';
+import { resolveRoots } from './roots.mjs';
 
 const HERE = import.meta.dirname;
 const ROOT = join(HERE, '..');
@@ -39,12 +40,9 @@ const CHECK_ORDER = [
   'ruff', 'ruff-format', 'actionlint', 'zizmor',
 ];
 
-const ROOTS = [
-  'Q:/PROJECTS/GAMING/public',
-  'Q:/PROJECTS/GAMING/private',
-  'Q:/PROJECTS/PERSONAL/public',
-  'Q:/PROJECTS/PERSONAL/private',
-];
+// Discovery roots come from bin/roots.mjs: explicit --root, NSTACK_ROOTS,
+// a gitignored fleet.local.json, then a built-in fallback. Resolved once in
+// main() so discovery and stale-key detection see the same list.
 const SKIP_DIRS = new Set(['archive', 'node_modules', 'src', '.git']);
 // Discovery is one level under each public/private root and nowhere else.
 // Archive trees are outside the gate, but must be named rather than silently
@@ -67,7 +65,8 @@ function parseArgs() {
     return i === -1 ? undefined : a[i + 1];
   };
   return {
-    paths: a.filter((x, i) => !x.startsWith('-') && a[i - 1] !== '--only'),
+    roots: a.reduce((acc, x, i) => (x === '--root' && a[i + 1] ? [...acc, a[i + 1]] : acc), []),
+    paths: a.filter((x, i) => !x.startsWith('-') && !['--only', '--root'].includes(a[i - 1])),
     help: has('--help') || has('-h'),
     json: has('--json'),
     clean: has('--clean'),
@@ -433,14 +432,14 @@ async function applyFixes(repo, d) {
   return n;
 }
 
-async function listRepos(opts) {
+async function listRepos(opts, roots) {
   if (opts.paths.length) return opts.paths.map((p) => p.replace(/[\\/]+$/, ''));
   if (opts.here) {
     const top = await run('git', ['rev-parse', '--show-toplevel'], { cwd: process.cwd() });
     return top.ok && top.out ? [top.out.trim()] : [];
   }
   const repos = [];
-  for (const root of ROOTS) {
+  for (const root of roots) {
     noteArchives(join(dirname(root), 'archive'));
     if (!existsSync(root)) continue;
     for (const name of readdirSync(root)) {
@@ -499,10 +498,10 @@ async function stagedPass(repo) {
 // A baseline key with no repository on disk is history, not debt. Report it
 // as stale; never remove it automatically, because an unmounted repo may come
 // back and its history must survive.
-async function staleBaselineKeys(baseline, checked = []) {
+async function staleBaselineKeys(baseline, checked = [], roots = []) {
   const onDisk = new Set();
   // A repo this run checked is known even when it lives outside the discovery
-  // roots: --here and explicit paths never appear under ROOTS, but their debt
+  // roots: --here and explicit paths never appear under them, but their debt
   // is being read right now, so their key can never be stale.
   for (const repo of checked) {
     const info = keyInfo(repo);
@@ -511,7 +510,7 @@ async function staleBaselineKeys(baseline, checked = []) {
     onDisk.add(basename(resolve(repo)));
   }
   const dirs = [];
-  for (const root of ROOTS) {
+  for (const root of roots) {
     if (!existsSync(root)) continue;
     for (const name of readdirSync(root)) {
       if (SKIP_DIRS.has(name)) continue;
@@ -532,6 +531,7 @@ async function staleBaselineKeys(baseline, checked = []) {
 const KNOWN_FLAGS = new Set([
   '-h', '--help', '--here', '--staged', '--slow', '--portable', '--only',
   '--json', '--baseline', '--quiet', '--fix', '--clean', '--changed', '--new-only',
+  '--root',
 ]);
 
 function printHelp() {
@@ -539,6 +539,7 @@ function printHelp() {
   console.log('');
   console.log('node bin/checkup.mjs                         # every discovered repo');
   console.log('node bin/checkup.mjs <path> [<path> ...]     # named repos; paths are positional');
+  console.log('node bin/checkup.mjs --root <path>            # override discovery roots (repeatable)');
   console.log('node bin/checkup.mjs . --here                # current git work tree');
   console.log('node bin/checkup.mjs --staged                # pre-commit: staged, non-binary files');
   console.log('node bin/checkup.mjs --only typos,markdown   # restrict the checker set');
@@ -553,6 +554,8 @@ function printHelp() {
   console.log('--changed                                    # limits discovery to repos with uncommitted changes');
   console.log('--new-only                                   # prints each fresh fingerprint');
   console.log('-h, --help                                   # print this help and exit without touching a repository');
+  console.log('NSTACK_ROOTS                                 # discovery roots, path-separator joined');
+  console.log('fleet.local.json                             # gitignored { "roots": [...] } beside policy');
   console.log('FLEET_SLOW=1                                 # same as --slow for one command');
   console.log('Paths are positional arguments; there is no --paths flag.');
 }
@@ -589,7 +592,9 @@ async function main() {
     console.log('checkup: unknown flag ' + unknown + '; see --help');
     return 1;
   }
-  const repos = await listRepos(opts);
+  const rootResolution = resolveRoots({ explicit: opts.roots, env: process.env, fleetDir: ROOT });
+  const roots = rootResolution.roots;
+  const repos = await listRepos(opts, roots);
   if (!repos.length) { console.log('checkup: no repositories found'); return 0; }
   // The hook path never loads checkers: a half-written module must not break
   // commits in repos that do not own that file.
@@ -700,7 +705,7 @@ async function main() {
     .map((error) => ({ repo: keyInfo(repo).key, error })));
   const policyCount = allPolicyErrors.length;
   const noRemoteCount = repos.filter((r) => !keyInfo(r).hasRemote).length;
-  const stale = await staleBaselineKeys(baseline, repos);
+  const stale = await staleBaselineKeys(baseline, repos, roots);
   // The run total includes the dirty/behind probes above, not just checkers.
   const totalMs = Math.round(performance.now() - t0);
 
@@ -731,7 +736,8 @@ async function main() {
       };
     });
     console.log(JSON.stringify({
-      totalMs, fleetSha, repos: report.length, checks: results.length - skipped.length,
+      totalMs, fleetSha, rootsSource: rootResolution.source,
+      repos: report.length, checks: results.length - skipped.length,
       known: knownCount, fresh: freshCount,
       noRemote: noRemoteCount, staleKeys: stale, skippedArchives: [...skippedArchives].sort(),
       policyErrors: allPolicyErrors,
