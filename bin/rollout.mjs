@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // rollout - put the fleet gate into every repository, one file at a time.
 //
+//   node rollout.mjs --root <path>  override discovery roots (repeatable)
 //   node rollout.mjs --dry-run     show what would change
 //   node rollout.mjs --apply       write the workflow and commit it locally
 //   node rollout.mjs --apply --push  also push (needs confirmation)
@@ -11,13 +12,10 @@
 import { existsSync, readdirSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { resolveRoots } from './roots.mjs';
 
-const ROOTS = [
-  'Q:/PROJECTS/GAMING/public',
-  'Q:/PROJECTS/GAMING/private',
-  'Q:/PROJECTS/PERSONAL/public',
-  'Q:/PROJECTS/PERSONAL/private',
-];
+// Same chain as checkup: explicit --root, NSTACK_ROOTS, a gitignored local
+// config, then the built-in fallback. See bin/roots.mjs.
 const SKIP = new Set(['archive', 'src', 'nstack-fleet']);
 
 const WF = [
@@ -38,8 +36,11 @@ const WF = [
   ''
 ].join('\n');
 
-const apply = process.argv.includes('--apply');
-const push = process.argv.includes('--push');
+const argv = process.argv.slice(2);
+const explicit = argv.reduce((acc, x, i) => (x === '--root' && argv[i + 1] ? [...acc, argv[i + 1]] : acc), []);
+const roots = resolveRoots({ explicit, env: process.env, fleetDir: join(import.meta.dirname, '..') }).roots;
+const apply = argv.includes('--apply');
+const push = argv.includes('--push');
 
 function sh(cwd, cmd, argv) {
   const r = spawnSync(cmd, argv, { cwd, encoding: 'utf8', windowsHide: true });
@@ -47,7 +48,7 @@ function sh(cwd, cmd, argv) {
 }
 
 const repos = [];
-for (const root of ROOTS) {
+for (const root of roots) {
   if (!existsSync(root)) continue;
   for (const name of readdirSync(root)) {
     if (SKIP.has(name)) continue;

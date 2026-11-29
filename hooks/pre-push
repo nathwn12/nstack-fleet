@@ -13,11 +13,16 @@ ROOT=$(printf '%s' "$ROOT" | sed 's|\\|/|g; s|^/\([A-Za-z]\)/|\1:/|')
 NAME=$(basename "$ROOT")
 managed=0
 
-# Roots may be overridden for isolated tests (NSTACK_FLEET_ROOTS, colon separated).
-ROOTS="${NSTACK_FLEET_ROOTS:-Q:/PROJECTS/GAMING/public|Q:/PROJECTS/GAMING/private|Q:/PROJECTS/PERSONAL/public|Q:/PROJECTS/PERSONAL/private}"
+# Roots come from the same resolver as checkup and rollout, one per line:
+# NSTACK_ROOTS, a gitignored fleet.local.json, then the built-in fallback.
+# The legacy NSTACK_FLEET_ROOTS override also passes through the resolver.
+ROOTS_TOOL="$FLEET_HOME/bin/roots.mjs"
+ROOTS=$( [ -f "$ROOTS_TOOL" ] && node "$ROOTS_TOOL" 2>/dev/null ) || ROOTS=''
 OLDIFS=$IFS
-IFS='|'
+IFS='
+'
 for r in $ROOTS; do
+  [ -z "$r" ] && continue
   r=$(printf '%s' "$r" | sed 's|\\|/|g; s|^/\([A-Za-z]\)/|\1:/|')
   case "$ROOT/" in "$r"/*) managed=1;; esac
 done

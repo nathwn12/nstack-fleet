@@ -137,10 +137,10 @@ absolute `cmd`.
 
 ## 9. The installed path is a junction into the working tree
 
-`~/.config/opencode/fleet` is a junction to
-`Q:/PROJECTS/PERSONAL/private/nstack-fleet`, so every session on the machine
-runs the same mutable checkout: a half-applied refactor breaks the gate for all
-of them at once, including sessions that did not ask for the change.
+`~/.config/opencode/fleet` is a junction to this repository's working tree, so
+every session on the machine runs the same mutable checkout: a half-applied
+refactor breaks the gate for all of them at once, including sessions that did
+not ask for the change.
 
 **Exposed by:** three sessions hit a broken gate on 2026-11-29 while a refactor
 was mid-apply.

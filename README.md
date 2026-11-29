@@ -126,14 +126,28 @@ the action name, which records it as an intentional bump. `--json` emits
 
 ## Repository discovery
 
-Without paths or `--here`, one level below each of `Q:/PROJECTS/GAMING/public`,
-`Q:/PROJECTS/GAMING/private`, `Q:/PROJECTS/PERSONAL/public` and
-`Q:/PROJECTS/PERSONAL/private` is scanned. A directory counts only if it
-contains `.git`; `archive`, `node_modules`, `src` and `.git` are skipped.
+Without paths or `--here`, one level below each discovery root is scanned for
+directories containing `.git`. The first source that supplies a root wins:
+
+1. an explicit `--root <path>` (repeatable) or a positional argv path;
+2. `NSTACK_ROOTS`, joined by the platform path separator (`;` on Windows);
+3. a gitignored `fleet.local.json` beside the policy, with a `roots` array;
+4. a built-in fallback, so a fresh checkout still gates the installed machine.
+
+`node bin/roots.mjs --json` prints the resolved roots and their source; the
+pre-push hook reads the same resolver, one root per line. The legacy
+`NSTACK_FLEET_ROOTS` override is still honoured when `NSTACK_ROOTS` is absent,
+using `|` as its separator. Copy `fleet.local.example.json` to
+`fleet.local.json` and edit the paths to pin a checkout to its own layout;
+the local file is never committed.
+
+`archive`, `node_modules`, `src` and `.git` are skipped.
 Directories under a sibling `archive/` tree are named as `checkup: skipped
 (archive): <path>` instead of being dropped. A repo with no `origin` remote is
 keyed by its basename and named in the output as `no remote: keyed as <basename>`
 plus a summary count. A key is taken first from the `origin` identity, then a
 `.fleet.json` `name`, then the basename, so a renamed worktree keeps its
 exclusions and baseline entry. `node bin/checkup.mjs --json` reports
-`skippedArchives`, `noRemote` and each repo's `repoKeySource`.
+`skippedArchives`, `noRemote`, `rootsSource` and each repo's `repoKeySource`.
+
+Licensed under [MIT](LICENSE).
