@@ -61,9 +61,6 @@ jobs:
           npm ci --prefix .github/ci --silent --no-audit --no-fund
           echo "$PWD/.github/ci/node_modules/.bin" >> "$GITHUB_PATH"
 
-      - name: Show report-test assertion detail
-        run: node test/checkup-report.test.mjs || true
-
       - name: Run the gate self-test
         run: node test/run.mjs
 
