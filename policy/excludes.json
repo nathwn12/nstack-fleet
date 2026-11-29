@@ -1,11 +1,5 @@
 {
   "$comment": "Paths a checker must skip for one repository, keyed by repo name. Keep the reason next to the entry.",
-  "nomoborder": {
-    "reason": "PyInstaller's data-file field in a build spec",
-    "paths": [
-      "NoMoreBorder.spec"
-    ]
-  },
   "spotify-playlist-to-youtube": {
     "reason": "Romanization fixtures record real song titles",
     "paths": [
