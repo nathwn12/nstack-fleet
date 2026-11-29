@@ -22,6 +22,10 @@ extend-ignore-identifiers-re = [
 extend-ignore-re = [
   "(?i)0x[0-9a-f]+",
   "\\b[a-z]+[A-Z][a-z]+\\b",
+  # Git object ids in board tickets and reports are machine identifiers, not prose.
+  # A short hash such as b768daa splits into "daa" and trips the spell gate; a
+  # genuine "daa" in a sentence is still a finding. Covers short, SHA-1 and SHA-256 ids.
+  "[0-9a-f]{7,64}",
 ]
 
 [default.extend-words]
