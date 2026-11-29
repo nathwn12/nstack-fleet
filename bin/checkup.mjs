@@ -499,8 +499,17 @@ async function stagedPass(repo) {
 // A baseline key with no repository on disk is history, not debt. Report it
 // as stale; never remove it automatically, because an unmounted repo may come
 // back and its history must survive.
-async function staleBaselineKeys(baseline) {
+async function staleBaselineKeys(baseline, checked = []) {
   const onDisk = new Set();
+  // A repo this run checked is known even when it lives outside the discovery
+  // roots: --here and explicit paths never appear under ROOTS, but their debt
+  // is being read right now, so their key can never be stale.
+  for (const repo of checked) {
+    const info = keyInfo(repo);
+    onDisk.add(info.key);
+    for (const c of info.candidates) onDisk.add(c);
+    onDisk.add(basename(resolve(repo)));
+  }
   const dirs = [];
   for (const root of ROOTS) {
     if (!existsSync(root)) continue;
@@ -691,7 +700,7 @@ async function main() {
     .map((error) => ({ repo: keyInfo(repo).key, error })));
   const policyCount = allPolicyErrors.length;
   const noRemoteCount = repos.filter((r) => !keyInfo(r).hasRemote).length;
-  const stale = await staleBaselineKeys(baseline);
+  const stale = await staleBaselineKeys(baseline, repos);
   // The run total includes the dirty/behind probes above, not just checkers.
   const totalMs = Math.round(performance.now() - t0);
 

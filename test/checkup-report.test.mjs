@@ -256,6 +256,29 @@ try {
     if (probeRun(exclFixture('excl-none')).out.includes('excluded ')) throw new Error('row printed an empty exclusion count');
   });
 
+  check('a checked repo outside the roots is never stale; a key with no repo still is', () => {
+    const mirror = join(root, 'gate-out-of-root');
+    mkdirSync(mirror, { recursive: true });
+    cpSync(join(FLEET, 'bin'), join(mirror, 'bin'), { recursive: true });
+    cpSync(join(FLEET, 'policy'), join(mirror, 'policy'), { recursive: true });
+    const outside = repo(root, 'out-of-root-checked');
+    writeFileSync(join(outside, 'README.md'), '# Fixture\n\nClean prose throughout.\n', 'utf8');
+    git(outside, 'add', '-A');
+    git(outside, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q',
+      '-m', 'feat(test): add the out of root fixture');
+    writeFileSync(join(mirror, 'baseline.json'), JSON.stringify({
+      'out-of-root-checked': [],
+      'zzz-no-repo-fabricated': [],
+    }, null, 2) + '\n', 'utf8');
+    const out = node([join(mirror, 'bin', 'checkup.mjs'), '--here'], outside);
+    if (out.includes('out-of-root-checked: stale baseline, no repository')) {
+      throw new Error('the repo being checked was reported stale: ' + out.slice(-500));
+    }
+    if (!out.includes('zzz-no-repo-fabricated: stale baseline, no repository')) {
+      throw new Error('a key with no repo was not reported: ' + out.slice(-500));
+    }
+  });
+
   check('a baseline key with no repo is reported stale from a copied gate', () => {
     const mirror = join(root, 'gate-mirror');
     mkdirSync(mirror, { recursive: true });
