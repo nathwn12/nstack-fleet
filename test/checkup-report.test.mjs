@@ -97,7 +97,7 @@ try {
     if (t.truncated !== true) throw new Error('truncated was ' + t.truncated);
     if (!t.out.includes('... ' + (100 - 30) + ' more (run: ')) throw new Error('missing exact truncation marker: ' + t.out.slice(-200));
     if (!t.cmd || !t.cmd.includes('--config') || !t.cmd.includes('typos.toml')) throw new Error('cmd cannot reproduce: ' + t.cmd);
-    if (!/^'?[A-Za-z]:[\\/]|^'\//.test(t.cmd)) throw new Error('cmd executable is not absolute: ' + t.cmd);
+    if (!/^'?[A-Za-z]:[\\/]|^'?\//.test(t.cmd)) throw new Error('cmd executable is not absolute: ' + t.cmd);
   });
 
   check('a repo without origin is keyed by basename and named as a note', () => {
@@ -287,10 +287,10 @@ try {
     const baseline = JSON.parse(readFileSync(join(FLEET, 'baseline.json'), 'utf8'));
     baseline['zzz-stale-sentinel'] = [];
     writeFileSync(join(mirror, 'baseline.json'), JSON.stringify(baseline, null, 2) + '\n', 'utf8');
-    const out = node([join(mirror, 'bin', 'checkup.mjs'), '--only', 'commit', '--json'], mirror);
+    const out = node([join(mirror, 'bin', 'checkup.mjs'), mirror, '--only', 'commit', '--json'], mirror);
     const j = JSON.parse(out);
     if (!j.staleKeys.includes('zzz-stale-sentinel')) throw new Error('stale key missing: ' + JSON.stringify(j.staleKeys));
-    const text = node([join(mirror, 'bin', 'checkup.mjs'), '--only', 'commit'], mirror);
+    const text = node([join(mirror, 'bin', 'checkup.mjs'), mirror, '--only', 'commit'], mirror);
     if (!text.includes('zzz-stale-sentinel: stale baseline, no repository')) throw new Error('no stale summary line: ' + text.slice(-600));
   });
 } finally {
