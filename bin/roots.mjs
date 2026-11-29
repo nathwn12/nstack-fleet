@@ -15,7 +15,7 @@
 // Legacy NSTACK_FLEET_ROOTS is still read when NSTACK_ROOTS is absent: the old
 // hook used '|' as its separator and existing sessions must not change.
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -62,9 +62,12 @@ export function resolveRoots({ explicit = [], env = process.env, fleetDir } = {}
 }
 
 // CLI mode: the POSIX pre-push hook cannot parse JSON, so it reads one root
-// per line. Node compares its own entry path to avoid a side effect on import.
+// per line. Compare real paths: the installed fleet is a junction, and Node
+// resolves it for import.meta.url but not for argv[1]. A raw string compare
+// silently produced no roots and un-gated every managed push.
 const samePath = (a, b) => String(a).replace(/\\/g, '/') === String(b).replace(/\\/g, '/');
-if (process.argv[1] && samePath(fileURLToPath(import.meta.url), process.argv[1])) {
+const entry = process.argv[1] && existsSync(process.argv[1]) ? realpathSync(process.argv[1]) : null;
+if (entry && samePath(realpathSync(fileURLToPath(import.meta.url)), entry)) {
   const argv = process.argv.slice(2);
   const explicit = [];
   for (let i = 0; i < argv.length; i += 1) {

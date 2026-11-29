@@ -4,7 +4,7 @@
 // chain is covered here, including the last fallback that keeps an unconfigured
 // machine working. node test/roots.test.mjs
 
-import { mkdtempSync, mkdirSync, writeFileSync, cpSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, cpSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, delimiter } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -115,6 +115,23 @@ try {
     });
     const got = JSON.parse(out);
     if (got.source !== 'env' || got.roots.join('|') !== '/cli/root') throw new Error(out.trim());
+  });
+
+  // The installed fleet is a junction. A raw argv/import.meta.url compare
+  // made the CLI print nothing there, which un-gated every managed push.
+  let linked = null;
+  try {
+    linked = join(root, 'fleet-link');
+    symlinkSync(FLEET, linked, process.platform === 'win32' ? 'junction' : 'dir');
+  } catch {
+    linked = null;
+  }
+  if (linked) check('the CLI resolves its entry through the installed junction', () => {
+    const out = execFileSync('node', [join(linked, 'bin', 'roots.mjs'), '--json'], {
+      env: cleanEnv({ NSTACK_ROOTS: '/linked/root' }), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const got = JSON.parse(out);
+    if (got.source !== 'env' || got.roots.join('|') !== '/linked/root') throw new Error(out.trim() || '(no output)');
   });
 
   console.log('checkup wiring');
