@@ -1,6 +1,17 @@
 #!/bin/sh
 # nstack commit gate. Accepts type(scope): imperative subject only.
 [ "$NSTACK_HOOKS" = "0" ] && exit 0
+
+# A push gate sees a commit that already exists. Merges land by PR squash, so
+# no local commit on main or master is legitimate.
+BRANCH=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || exit 0
+case "$BRANCH" in
+  main|master)
+    printf 'fleet gate: no direct commits on %s; branch first with git checkout -b <type/scope>\n' "$BRANCH" >&2
+    exit 1
+    ;;
+esac
+
 GATE="$HOME/.config/opencode/fleet/bin/commit-lint.mjs"
 [ -f "$GATE" ] || exit 0
 command -v node >/dev/null 2>&1 || exit 0
