@@ -1,5 +1,3 @@
-// Shared plumbing: mirror committed blobs into one temp directory with a
-// single git cat-file --batch process. Never text mode, never in the repo.
 import childProcess from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,8 +5,6 @@ import { join, dirname } from 'node:path';
 
 function norm(p) { return String(p).replace(/\\/g, '/'); }
 
-// Modes come from one ls-files call, so symlinks and submodules can be skipped
-// before their object names enter the batch stream.
 function modesOf(repo) {
   const r = childProcess.spawnSync('git', ['ls-files', '-s', '-z'], {
     cwd: repo, encoding: null, maxBuffer: 64 * 1024 * 1024, windowsHide: true,
@@ -90,8 +86,6 @@ export function mirrorBlobs(repo, paths, prefix) {
   }
 }
 
-// Manifest discovery: segment match, never substring. A real directory named
-// my-fixtures-src must stay in scope; a fixture tree must not.
 const IGNORED_SEGMENTS = new Set(['fixtures', 'testdata', 'vendor', 'third_party', 'node_modules']);
 
 export function ignoredPathReason(path) {

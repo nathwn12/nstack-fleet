@@ -1,6 +1,3 @@
-// blob: size gate over git's object view of HEAD, so working-tree build output
-// cannot masquerade as a tracked blob. LFS pointer files stay out of the count.
-// A check may fail a repository; it may never crash the gate run.
 
 import { existsSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';

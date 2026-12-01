@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Standalone tests for bin/checks/ignore.mjs.
 
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

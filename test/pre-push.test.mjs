@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-// Automated coverage for hooks/pre-push's managed-repository rule. The hook
-// must gate only a managed tree: a repo we merely contribute to keeps its own
-// history. Every case drives the real hook with sh inside a throwaway repo, so
-// a regression fails here before it fails on a real push.
-//
-//   node test/pre-push.test.mjs
 
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,7 +22,6 @@ function check(name, fn) {
   }
 }
 
-// A missing shell or git is not a gate regression: print why and bow out.
 function usable(cmd, args) {
   try { execFileSync(cmd, args, { stdio: 'pipe' }); return true; } catch { return false; }
 }
@@ -94,7 +87,6 @@ try {
   mkdirSync(home, { recursive: true });
   cpSync(join(FLEET, 'bin'), join(home, 'bin'), { recursive: true });
   cpSync(join(FLEET, 'policy'), join(home, 'policy'), { recursive: true });
-  // Empty debt map: a finding in a fixture is always fresh, never known.
   writeFileSync(join(home, 'baseline.json'), '{}\n', 'utf8');
   const baseline = join(root, 'managed-baseline.json');
   writeFileSync(baseline, '{}\n', 'utf8');

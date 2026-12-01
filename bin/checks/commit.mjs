@@ -1,7 +1,5 @@
 import { join } from 'node:path';
 
-// The range is a commit fact, not a repo fact, so it is derived inside this
-// checker with the same run helper every other checker receives.
 async function commitRange(repo, ctx) {
   const up = await ctx.run('git', ['rev-parse', '--verify', '--quiet', 'origin/main'], { cwd: repo });
   if (up.ok) {

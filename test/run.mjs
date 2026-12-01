@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-// Self-test for the gate. Every fixture is built in a temp directory, so a
-// regression fails here before it fails in a repository. See GAPS.md entry 1:
-// until this file existed, every defect was found by production going red.
-//
-//   node test/run.mjs
 
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,7 +27,6 @@ function node(args, options) {
 }
 
 // Every git call disables the global hooks: this test must not depend on, or
-// trigger, the machine-level hook path it is testing.
 function git(cwd, ...args) {
   return execFileSync('git', ['-c', 'core.hooksPath=', ...args], { cwd, encoding: 'utf8', stdio: 'pipe' });
 }
@@ -134,8 +128,6 @@ try {
     if (report.fresh < 1) throw new Error('fresh was ' + report.fresh);
   });
 
-  // A cleaned repo loses its baseline entry, so "absent" must mean zero known
-  // debt, not "exempt". This used to return 0 and pass silently.
   check('a repository with no baseline entry still fails', () => {
     let failed = false;
     try {
@@ -148,7 +140,6 @@ try {
   });
 
   // The pre-commit path used to hand a staged PNG to typos as an explicit path,
-  // which overrides typos' own exclusions and blocked a real commit on bytes.
   check('a staged binary is not read as prose', () => {
     const shot = fixture(root, 'staged-binary', {
       'README.md': '# Fixture\n\nA clean paragraph.\n',
@@ -176,8 +167,6 @@ try {
     if (!failed) throw new Error('staged misspelling passed the pre-commit gate');
   });
 
-  // A gate run describes the tree it read. oc-templates shipped a committed file
-  // that never passed its own audit while every local run said green.
   check('an uncommitted change fails the clean check', () => {
     const drift = fixture(root, 'drift', {
       'README.md': '# Fixture\n\nA clean paragraph.\n',
@@ -194,9 +183,6 @@ try {
     if (!failed) throw new Error('uncommitted changes passed --clean');
   });
 
-  // The defect that made three CI runs red: '.' resolved to a key of '.'.
-  // A fixture with findings exits 1, so read stdout off the failure rather than
-  // letting execFileSync throw before the report is parsed.
   const nodeReporting = (args, options) => {
     try {
       return node(args, options);
@@ -214,9 +200,7 @@ try {
     if (a !== basename(dirty)) throw new Error('key was ' + a + ', expected ' + basename(dirty));
   });
 
-  // A new checker can add its own test file without editing this runner. Every
   // git call the child makes inherits a disabled hook path, so this suite never
-  // depends on the machine-level hook it is testing.
   console.log('test files');
   const fleet = join(HERE, '..');
   const env = {

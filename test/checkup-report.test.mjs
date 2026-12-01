@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-// Report-honesty tests for the gate itself: a truncated preview must say how
-// much was hidden and how to reproduce it, and a key with no repo must be
-// named. Every fixture is throwaway and every git call disables global hooks.
-//
-//   node test/checkup-report.test.mjs
 
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, cpSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -83,7 +78,6 @@ try {
 
   const loud = repo(root, 'hundred-findings');
   let body = '';
-  // Split the misspelling so this test file does not fail the gate's own typos check.
   const typo = 'sent' + 'ance';
   for (let i = 1; i <= 100; i += 1) body += 'This ' + typo + ' number ' + i + ' is wrong.\n';
   writeFileSync(join(loud, 'README.md'), body, 'utf8');
@@ -121,7 +115,6 @@ try {
 
   check('--help exits quickly, lists every flag and never scans a repo', () => {
     const bad = repo(root, 'help-must-not-scan');
-    // Split the typo so this test file does not fail the gate's own typos check.
     writeFileSync(join(bad, 'README.md'), 'This ' + 'sent' + 'ance' + ' is wrong.\n', 'utf8');
     git(bad, 'add', '-A');
     const started = performance.now();

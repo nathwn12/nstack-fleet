@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Standalone tests for bin/tools-doctor.mjs. Fixtures only: no network, no installs.
-//   node test/tools-doctor.test.mjs
 
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -60,8 +58,6 @@ function stub(root, version) {
 
 const root = mkdtempSync(join(tmpdir(), 'fleet-doctor-test-'));
 
-// Rewrite the fixture policy per case. The default keeps the original shape
-// (an empty minimums map), so the six baseline cases keep their exact lines.
 function writePolicy({ npm = { stubcli: '1.2.3' }, minimums = {} } = {}) {
   writeFileSync(
     join(root, 'policy', 'tools.json'),
@@ -195,7 +191,6 @@ try {
     if (!tool || tool.state !== 'ok' || tool.minimum !== '^1.2' || tool.reason !== 'minimum not orderable') {
       throw new Error(j.out);
     }
-    // Exit still follows the pin comparison, not the broken minimum.
     r = doctor(root, ['--strict']);
     if (r.status !== 0) throw new Error('strict on pin match: ' + r.status + ': ' + r.out);
     stub(root, '9.9.9');

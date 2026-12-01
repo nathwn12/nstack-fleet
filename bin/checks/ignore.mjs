@@ -1,6 +1,3 @@
-// ignore: tracked files that the repository's own ignore rules would leave
-// out. Those are committed build output or secrets, not source.
-// A check may fail a repository; it may never crash the gate run.
 
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';

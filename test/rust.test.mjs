@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Standalone tests for bin/checks/rust.mjs. Fixtures only; no compiling.
-//   node test/rust.test.mjs
 
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';

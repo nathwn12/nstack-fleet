@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-// The discovery roots are a shared contract: checkup, rollout and the pre-push
-// hook must all agree without a session setting anything. Every branch of the
-// chain is covered here, including the last fallback that keeps an unconfigured
-// machine working. node test/roots.test.mjs
 
 import { mkdtempSync, mkdirSync, writeFileSync, cpSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -118,7 +114,6 @@ try {
   });
 
   // The installed fleet is a junction. A raw argv/import.meta.url compare
-  // made the CLI print nothing there, which un-gated every managed push.
   let linked = null;
   try {
     linked = join(root, 'fleet-link');

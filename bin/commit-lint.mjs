@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-// Conventional-commit gate. Zero dependencies, well under 100 ms.
-//
-//   node commit-lint.mjs --file .git/COMMIT_EDITMSG     (commit-msg hook)
-//   node commit-lint.mjs --subject "feat(x): add y"     (ad-hoc)
-//   node commit-lint.mjs --range origin/main..HEAD      (CI / history audit)
-//
-// Exit 0 = acceptable, 1 = rejected with the reason and a corrected example.
 
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -107,7 +100,6 @@ export function lintMessage(raw, options) {
 }
 
 function lintRange(range) {
-  // "-1" means "the last commit only", for a repo with no parent revision.
   const argv = range === '-1'
     ? ['log', '-1', '--pretty=format:%H%x1f%B%x1e']
     : ['log', range, '--pretty=format:%H%x1f%B%x1e'];
