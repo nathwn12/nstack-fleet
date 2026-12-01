@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Standalone tests for bin/checks/text.mjs. Every fixture is a real git repo:
-// text judges committed blobs, so a bare temp directory cannot test it.
 
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -137,7 +135,6 @@ try {
     const r = await mod.run(eolLf, {}, {});
     if (!r.ok || /worktree differs/.test(r.out)) throw new Error('LF worktree was reported: ' + r.out);
   });
-  // The nathwn12-brand shape: LF blob, mixed worktree created by a tool.
   const drift = repo('drift', { 'lines.txt': 'alpha\nbeta\ngamma\n' });
   writeFileSync(join(drift, 'lines.txt'), 'alpha\r\nbeta\ngamma\n', 'utf8');
   await check('a mixed worktree over an LF blob is only a note', async () => {
@@ -146,8 +143,6 @@ try {
     if (!/worktree differs from HEAD in 1 files/.test(r.out) || !/lines\.txt: w\/mixed \(1 CRLF, 2 LF\)/.test(r.out)) throw new Error('bad note: ' + r.out);
   });
 
-  // Staged change: the index and worktree differ from HEAD; the verdict is
-  // still the committed bytes, never the staging-area or worktree content.
   const staged = repo('staged', { 'config.json': '{"ok": true}\n' });
   writeFileSync(join(staged, 'config.json'), Buffer.concat([Buffer.from([0xEF, 0xBB, 0xBF]), Buffer.from('{"staged": true}\n', 'utf8')]));
   git(staged, 'add', 'config.json');

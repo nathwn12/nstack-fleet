@@ -1,8 +1,3 @@
-// secrets: gitleaks over tracked content only. ctx.tracked is mirrored into
-// a temp directory so an untracked .cache file - including an earlier report
-// from this checker - can never be read or reported as a finding.
-// The gitleaks JSON report lives in a separate os.tmpdir() directory.
-// A check may fail a repository; it may never crash the gate run.
 
 import { mkdtempSync, mkdirSync, copyFileSync, statSync, readFileSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -35,8 +30,6 @@ function settings(ctx) {
   };
 }
 
-// The registry supplies ctx.tracked; until it does, ask git once. A failed
-// listing is an empty repo view, never a thrown TypeError.
 async function trackedList(repo, c) {
   if (Array.isArray(c.included)) return c.included;
   if (Array.isArray(c.tracked)) return c.tracked;

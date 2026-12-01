@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-// The house typos config must excuse the archived lowercase $sur variable
-// without opening a hole: a real typo and the capitalized spelling must still
-// fail, and the correct word "sure" must behave exactly as before.
-// node test/typos-allowlist.test.mjs
 
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +9,6 @@ const POLICY = join(import.meta.dirname, '..', 'policy', 'typos.toml');
 const BASE = readFileSync(POLICY, 'utf8');
 const CAP = 'S' + 'ur'; // deliberately not a literal token; see policy/typos.toml
 const MISSPELLED = 'sent' + 'ance';
-// The config before this change: the two entries that were added for $sur.
 const STRIPPED = BASE
   .replace(/^sur = "sur".*\r?\n/m, '')
   .replace(new RegExp('^\\[default\\.extend-identifiers\\]\\r?\\n' + CAP + ' = "Sure"\\r?\\n?', 'm'), '');

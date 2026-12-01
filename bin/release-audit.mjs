@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-// release-audit - answers 'is this repo coherent to release?' in one command.
-//
-//   node release-audit.mjs [repo] [--json] [--offline] [--base <ref>]
-//
-// Checks every place a version lives plus the registry the artifact ships to.
-// Exit 1 on drift, naming the file and the two values that disagree.
 
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';

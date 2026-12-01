@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Standalone tests for bin/checks/secrets.mjs. The token below is a fake with
-// the shape of a GitHub PAT; it is never printed to stdout.
 
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';

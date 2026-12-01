@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-// Regression test for literal $NAME values in workflow env: mappings.
-// Fixtures are throwaway git repos; git calls disable the global hook path.
-//
-//   node test/actionlint-env.test.mjs
 
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

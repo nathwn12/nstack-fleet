@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-// Self-test for release-audit. Every fixture is a throwaway git repo, so a
-// pin regression fails here before it fails in a release. See GAPS.md entry 7.
-//
-//   node test/release.test.mjs
 
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

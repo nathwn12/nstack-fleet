@@ -4,8 +4,6 @@ import { relative } from 'node:path';
 // A bare $NAME in an env: mapping is a literal string: GitHub does not
 // interpolate YAML values. The author almost always meant a github context
 // expression or a shell expansion inside run:. actionlint does not catch it.
-// Line-based parsing with run-block tracking is enough here: YAML scalar
-// folding and quoted multi-line strings remain out of scope (see below).
 const ENV_KEY = /^(\s*)(?:-\s+)?env:\s*(.*)$/;
 const FLOW_ENV = /env:\s*\{([^}]*)\}/;
 const ENTRY = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(\$[A-Za-z_][A-Za-z0-9_]*)\s*$/;
@@ -19,9 +17,6 @@ function literalEnvLines(text) {
   for (const [i, line] of text.split(/\r?\n/).entries()) {
     if (!line.trim() || /^\s*#/.test(line)) continue;
     const indent = /^\s*/.exec(line)[0].length;
-    // A YAML block scalar ends at the first non-blank line whose indentation
-    // is not deeper than the 'run:' key itself. Anything before that is shell
-    // text, so a line shaped like 'KEY: $VALUE' there must stay silent.
     if (runIndent >= 0) {
       if (indent > runIndent) continue;
       runIndent = -1;
@@ -39,7 +34,6 @@ function literalEnvLines(text) {
     }
     const env = ENV_KEY.exec(line);
     if (env) {
-      // Flow style: env: { BASE_REF: $BASE_REF }
       const flow = FLOW_ENV.exec(line);
       if (flow) {
         for (const part of flow[1].split(',')) {

@@ -2,7 +2,6 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-// Facts a checker can use to decide whether it applies to a repo. Every file
 // fact comes from git's index: an untracked scratch file must not change which
 // checks run, and a file deleted from the working tree must not leave a check
 // enabled just because it is still on disk.
@@ -15,8 +14,6 @@ function tracked(repo) {
   return r.stdout.split('\0').filter(Boolean).map((p) => p.replace(/\\/g, '/'));
 }
 
-// A submodule is someone else's tree with its own spellings; the gate does not
-// own it, so its files are skipped the way a vendor directory is.
 function submodulePaths(repo) {
   const file = join(repo, '.gitmodules');
   if (!existsSync(file)) return [];

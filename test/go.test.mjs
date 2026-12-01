@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Standalone tests for bin/checks/go.mjs. Fixtures only; no real repo needed.
-//   node test/go.test.mjs
 
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -60,7 +58,6 @@ function tmpSnapshot() {
 const root = mkdtempSync(join(tmpdir(), 'fleet-go-tests-'));
 const emptyPath = mkdtempSync(join(tmpdir(), 'fleet-go-nopath-'));
 
-// Blobs are LF; crlf files are then overwritten in the working tree only.
 function makeRepo(name, files, crlf = []) {
   const dir = join(root, name);
   mkdirSync(dir, { recursive: true });
@@ -169,7 +166,6 @@ try {
   });
 
   // Windows cannot create a newline filename, so feed it as a tracked path.
-  // The helper must reject it before it can corrupt the batch stream.
   await check('newline and leading-dash paths are skipped with notes', async () => {
     const d = { go: true, files: ['go.mod', 'good.go', 'bad\nname.go', '-dash.go'] };
     const res = await go.run(good, d, makeCtx());

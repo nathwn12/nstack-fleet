@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Standalone tests for bin/checks/blob.mjs. The oversized fixture is a
-// zero-filled sparse-style file made with ftruncate; no 20 MB blob is authored.
 
 import { mkdtempSync, mkdirSync, writeFileSync, truncateSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

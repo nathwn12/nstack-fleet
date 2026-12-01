@@ -1,26 +1,9 @@
 #!/usr/bin/env node
-// One resolution order for the fleet discovery roots, shared by checkup,
-// rollout and the pre-push hook. Every caller gets the same answer for the
-// same environment, so a local override cannot change what CI checks.
-//
-//   node roots.mjs              # one root per line
-//   node roots.mjs --json       # { roots, source }
-//   node roots.mjs --root <path> [--root <path> ...]
-//
-// Resolution order, first source that supplies a root wins:
-//   1. an explicit --root value (repeatable) or a positional argv path
-//   2. NSTACK_ROOTS, joined by the platform path separator
-//   3. fleet.local.json beside the policy, gitignored, { "roots": [...] }
-//   4. the built-in fallback, so an unconfigured machine keeps today's gate
-// Legacy NSTACK_FLEET_ROOTS is still read when NSTACK_ROOTS is absent: the old
-// hook used '|' as its separator and existing sessions must not change.
 
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// The last resort is deliberately a literal: removing it would break every
-// session that has not written a local config. See the README fallback chain.
 export const FALLBACK_ROOTS = [
   'Q:/PROJECTS/GAMING/public',
   'Q:/PROJECTS/GAMING/private',
@@ -53,8 +36,6 @@ export function resolveRoots({ explicit = [], env = process.env, fleetDir } = {}
       const roots = clean(Array.isArray(local.roots) ? local.roots : []);
       if (roots.length) return { roots, source: 'config' };
     } catch {
-      // An absent, unreadable or malformed local config is not a gate failure:
-      // the fallback keeps the gate alive on a fresh checkout.
     }
   }
 

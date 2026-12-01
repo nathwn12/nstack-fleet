@@ -1,8 +1,5 @@
-// text: byte-level hygiene over committed text blobs, never the worktree.
 // The mojibake table, prose mask and literal-escape rule are ported from the
 // harness's scripts/text-guard.mjs so this gate finds the same corruption the
-// owner otherwise fixes by hand. CRLF-only files are fine: only mixing fails.
-// A check may fail a repository; it may never crash the gate run.
 
 import { statSync, readFileSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -67,8 +64,6 @@ function settings(ctx) {
   };
 }
 
-// The registry supplies ctx.tracked; before it does, ask git once. A failed
-// listing is an empty repo view, never a thrown TypeError.
 async function trackedList(repo, c) {
   if (Array.isArray(c.included)) return c.included;
   if (Array.isArray(c.tracked)) return c.tracked;
@@ -100,7 +95,6 @@ function locate(starts, index) {
   return lo + 1;
 }
 
-// Fenced code blocks, inline code spans and non-markdown files are not prose.
 function proseMask(text) {
   const skip = new Uint8Array(text.length);
   let fence = null;
@@ -156,7 +150,6 @@ function inspect(rel, buf) {
   if (nul >= 0) add(nul, 'NUL byte in text file at byte ' + nul);
 
   // Any mixture fails: git stores a stray CRLF verbatim, so a percentage
-  // threshold would let exactly the corruption this check exists for through.
   let crlfCount = 0;
   let lfCount = 0;
   let crCount = 0;
@@ -199,7 +192,6 @@ function inspect(rel, buf) {
   }
 
   // text-guard's literal escape rule applies to prose only, and only when the
-  // file has real newlines; JSON/YAML backslashes are data, not corruption.
   if (e === 'md' && text.includes('\n')) {
     const skip = proseMask(text);
     const literal = /\\[nrt](?![A-Za-z0-9])/g;
@@ -223,7 +215,6 @@ function cap(lines) {
 }
 
 
-// One git call per repo, reused for the binary signal and the narrow
 // worktree-shape note (only shapes git could never check out). i/-text or w/-text means git already decided
 // the file is binary, before any heuristic of ours.
 async function eolMap(repo, c) {
@@ -243,8 +234,6 @@ async function eolMap(repo, c) {
 async function check(repo, c) {
   const eols = await eolMap(repo, c);
   const paths = await trackedList(repo, c);
-  // One shared reader: text judges exactly the committed bytes go/rust judge,
-  // so a dirty worktree cannot create a finding nobody can commit away.
   const mirror = mirrorBlobs(repo, paths, 'fleet-text-');
   try {
     if (mirror.gitMissing) return { ok: true, out: 'skipped: git not on PATH' };
@@ -262,8 +251,6 @@ async function check(repo, c) {
       let buf;
       try { buf = readFileSync(abs); } catch { continue; }
       // Binary filter: git's authoritative i/-text from the one eol call,
-      // then the NUL-in-first-8000 heuristic. A UTF-16 BOM is mis-encoded
-      // text and stays a finding; a later NUL in text is corruption.
       const gitBinary = eols.get(rel);
       if (gitBinary && gitBinary.index === '-text') { skippedBinary += 1; continue; }
       const utf16 = buf.length >= 2 && ((buf[0] === 0xFF && buf[1] === 0xFE) || (buf[0] === 0xFE && buf[1] === 0xFF));

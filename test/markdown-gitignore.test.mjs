@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// Generated reports are gitignored; the markdown gate must discover files the
-// way git does. The control fixture is the guard: "skip everything" would pass
-// the first case too. node test/markdown-gitignore.test.mjs
 
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -31,8 +28,6 @@ function node(args, options) {
   return execFileSync('node', args, { encoding: 'utf8', stdio: 'pipe', ...options });
 }
 
-// A finding exits 1; read stdout off the failure rather than letting
-// execFileSync throw before the JSON report can be parsed.
 function nodeReporting(args, options) {
   try {
     return node(args, options);
@@ -65,8 +60,6 @@ function initRepo(dir, message, forced = []) {
 
 const root = mkdtempSync(join(tmpdir(), 'fleet-markdown-ignore-'));
 try {
-  // dist/ is already in the static ignores; .nstack/reports/ is not, so it
-  // proves the gitignore option is load-bearing, not masked by the ignores list.
   const ignored = fixture(root, 'ignored', {
     '.gitignore': '# generated output\ndist/\n.nstack/reports/\n',
     'README.md': '# Fixture\n\nA clean paragraph.\n',

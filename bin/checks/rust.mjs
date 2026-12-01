@@ -1,5 +1,3 @@
-// Rust gate: cargo fmt over COMMITTED blobs via one batched git process, so a
-// CRLF working tree cannot invent findings. Tool errors are notes, not verdicts.
 import { rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { mirrorBlobs, ignoredPathReason, firstLine } from './_git-blobs.mjs';
@@ -41,7 +39,6 @@ function mapOut(text, cwd, root) {
 function rootOf(manifest) { return manifest.slice(0, -(MANIFEST.length + 1)); }
 function depth(p) { return p.split('/').length - 1; }
 
-// Fixture/vendor manifests are contract-test data, not buildable projects.
 function discover(files) {
   const kept = [];
   const skippedNotes = [];
@@ -53,7 +50,6 @@ function discover(files) {
   return { kept, skippedNotes };
 }
 
-// A real [workspace] owns its members: one formatter run, not one per manifest.
 function chooseRoots(kept, dir) {
   if (!kept.length) return [];
   const workspaces = kept.filter((m) => {
@@ -85,7 +81,6 @@ export default {
       const roots = chooseRoots(found.kept, mirror.dir);
       const notes = [...found.skippedNotes, ...mirror.notes];
 
-      // A toolchain override outside the chosen root is another project's data.
       for (const t of mirror.written.filter((p) => p === 'rust-toolchain.toml' || p.endsWith('/rust-toolchain.toml'))) {
         const atRoot = roots.some((root) => (root === '' ? t === 'rust-toolchain.toml' : t === root + '/rust-toolchain.toml'));
         if (atRoot) continue;
@@ -101,7 +96,6 @@ export default {
         if (!mirror.written.some((p) => isSource(p) && under(p, root))) continue;
         let fmt = await ctx.run('cargo', ['fmt', '--all', '--check'], { cwd });
         if (skipped(fmt)) return { ok: true, out: note(fmt) || 'skipped: cargo not on PATH' };
-        // A lone manifest without [workspace] can make --all fail to resolve.
         if (fmt.ok === false && workspaceError(note(fmt))) {
           const fb = await ctx.run('cargo', ['fmt', '--check'], { cwd });
           if (!skipped(fb)) fmt = fb;
@@ -119,7 +113,6 @@ export default {
       if (errors.length) out += (out ? '\n' : '') + errors.join('\n');
       if (notes.length) out += (out ? '\n' : '') + notes.join('\n');
 
-      // Clippy compiles every target: slow only, advisory text, never a failure.
       if (isSlow(ctx) && roots.length) {
         const cwd = roots[0] === '' ? repo : join(repo, ...roots[0].split('/'));
         const clippy = await ctx.run('cargo', ['clippy', '--all-targets', '--quiet', '--', '-D', 'warnings'], { cwd });

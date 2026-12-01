@@ -1,5 +1,3 @@
-// Go gate: gofmt over COMMITTED blobs via one batched git process. Tool errors
-// are notes, not verdicts; go vet is slow-mode advisory only.
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { mirrorBlobs, ignoredPathReason, firstLine } from './_git-blobs.mjs';
@@ -82,7 +80,6 @@ export default {
       if (found.skippedNotes.length) out += (out ? '\n' : '') + found.skippedNotes.join('\n');
       if (mirror.notes.length) out += (out ? '\n' : '') + mirror.notes.join('\n');
 
-      // Vet compiles the module: slow only, advisory text, never a failure.
       if (isSlow(ctx) && roots.length) {
         const cwd = roots[0] === '' ? repo : join(repo, ...roots[0].split('/'));
         const vet = await ctx.run('go', ['vet', './...'], { cwd });

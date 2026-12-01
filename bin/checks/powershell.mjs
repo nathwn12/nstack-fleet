@@ -1,8 +1,3 @@
-// powershell: parse and lint every tracked PowerShell file in one pwsh
-// invocation per operation. File lists go through argv arrays, not interpolated
-// shell strings. PSScriptAnalyzer is Error-only and explicit, so it cannot
-// fight a repository's own style conventions.
-// A check may fail a repository; it may never crash the gate run.
 
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';

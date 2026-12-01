@@ -1,20 +1,4 @@
 #!/usr/bin/env node
-// nstack checkup - one fast pass over every repository, every checker.
-//
-//   node checkup.mjs                     every repo under the work roots
-//   node checkup.mjs <path> [<path>...]  named repos
-//   node checkup.mjs --changed           repos with uncommitted changes
-//   node checkup.mjs --json              machine report
-//   node checkup.mjs --fix               apply safe autofixes first
-//   node checkup.mjs --only commit,typos limit the checker set
-//   node checkup.mjs --slow              include slow checkers too
-//   node checkup.mjs --baseline          accept today's findings as known debt
-//   node checkup.mjs --new-only          report only failures not in the baseline
-//
-// Exit 1 only on a finding that is not in the baseline, so the gate can be
-// strict from day one without drowning in pre-existing debt.
-// Checkers live in bin/checks/*.mjs and are loaded in a fixed order: the first
-// nine are the original gate, so their CLI output and finding keys stay put.
 
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, statSync, readFileSync, writeFileSync, mkdirSync, openSync, readSync, closeSync } from 'node:fs';
@@ -27,26 +11,16 @@ import { resolveRoots } from './roots.mjs';
 const HERE = import.meta.dirname;
 const ROOT = join(HERE, '..');
 const POLICY = join(ROOT, 'policy');
-// Lives beside the policy so CI gets the same baseline the machine has.
-// Known debt is environment-specific: a runner without node_modules reports a
-// different set than this machine, so each environment keeps its own map.
 const BASELINE = join(ROOT, 'baseline.json');
 const EXCLUDES = join(POLICY, 'excludes.json');
 const CHECKS_DIR = join(HERE, 'checks');
 const ENV = process.env.CI ? 'ci' : 'local';
-// The original checker order is the CLI contract. Later modules sort by name.
 const CHECK_ORDER = [
   'commit', 'typos', 'markdown', 'oxlint', 'types',
   'ruff', 'ruff-format', 'actionlint', 'zizmor',
 ];
 
-// Discovery roots come from bin/roots.mjs: explicit --root, NSTACK_ROOTS,
-// a gitignored fleet.local.json, then a built-in fallback. Resolved once in
-// main() so discovery and stale-key detection see the same list.
 const SKIP_DIRS = new Set(['archive', 'node_modules', 'src', '.git']);
-// Discovery is one level under each public/private root and nowhere else.
-// Archive trees are outside the gate, but must be named rather than silently
-// dropped, so two runs cannot report different repo totals without a reason.
 const skippedArchives = new Set();
 
 function noteArchives(dir) {
@@ -84,7 +58,6 @@ function parseArgs() {
   };
 }
 
-// Async on purpose: spawnSync would serialise the whole fleet.
 function run(cmd, argv, opts) {
   return new Promise((resolve) => {
     const t0 = performance.now();
@@ -122,29 +95,18 @@ function run(cmd, argv, opts) {
   });
 }
 
-// Only real findings: 'file:line:col message', 'error[rule]', 'warning[rule]'.
-// Tool log chatter (WARN/INFO lines, collector traces) is not a finding.
 const SIGNAL = /(^|\s)(error|warning)\b|error\[|warning\[|✖|×|FAIL|unformatted|would reformat|would have printed|rejected|not allowed|found \d+ (error|problem)|shellcheck reported issue|\bSC\d{4}\b|env value \$[A-Za-z_]\w* is a literal/i;
 const CHATTER = /^(WARN|INFO|DEBUG|TRACE)\b|collect_|^\.\.\.|Compiling|Blocking/;
 const NOISE = /^(Finding:|Linting:|Aggregating|Logs:|checkup:)/i;
 
-// The full finding list is the report's count. A worker briefed by --json must
-// see how much is behind a truncated preview, not a handful of lines that look
-// like the whole story.
 function findingLines(out) {
   const lines = (out || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const hits = lines.filter((l) => SIGNAL.test(l) && !NOISE.test(l) && !CHATTER.test(l));
   return hits.length ? hits : lines.slice(0, 3);
 }
 
-// One fingerprint per finding line, so the baseline is a set of known findings
-// and any single new finding fails the gate. Line numbers and hashes are folded
-// so an unrelated edit that shifts lines does not read as a new finding.
 function fingerprints(name, out) {
   const hits = findingLines(out);
-  // A check with hundreds of findings is a cleanup project, not a commit gate.
-  // Record its exact count instead: any new finding changes the count, and the
-  // result no longer depends on which order the tool printed them in.
   if (hits.length > 60) return [name + ':count:' + hits.length];
   return [...new Set(hits.map((line) => {
     const normalized = line.replace(/\d+/g, 'N').replace(/[a-f0-9]{7,}/gi, 'H').replace(/\\/g, '/').slice(0, 240);
@@ -178,8 +140,6 @@ function readExcludes() {
   }
 }
 
-// The repro command must be pasteable, so the executable is resolved to an
-// absolute path and every argument with shell metacharacters is quoted.
 const exeCache = new Map();
 function resolveExe(cmd) {
   if (exeCache.has(cmd)) return exeCache.get(cmd);

@@ -1,21 +1,10 @@
 #!/usr/bin/env node
-// rollout - put the fleet gate into every repository, one file at a time.
-//
-//   node rollout.mjs --root <path>  override discovery roots (repeatable)
-//   node rollout.mjs --dry-run     show what would change
-//   node rollout.mjs --apply       write the workflow and commit it locally
-//   node rollout.mjs --apply --push  also push (needs confirmation)
-//
-// The caller file is deliberately tiny: policy lives in nathwn12/nstack-fleet,
-// so changing a rule never means editing 40 repositories.
 
 import { existsSync, readdirSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { resolveRoots } from './roots.mjs';
 
-// Same chain as checkup: explicit --root, NSTACK_ROOTS, a gitignored local
-// config, then the built-in fallback. See bin/roots.mjs.
 const SKIP = new Set(['archive', 'src', 'nstack-fleet']);
 
 const WF = [
@@ -69,7 +58,6 @@ for (const repo of repos) {
   writeFileSync(file, WF);
   sh(repo, 'git', ['add', '.github/workflows/checkup.yml']);
   sh(repo, 'git', ['-c', 'user.name=nathwn12', '-c', 'user.email=nathwn12@users.noreply.github.com', 'commit', '-q', '-m', 'ci(checkup): run the fleet gate on every pull request', '--no-verify']);
-  // A new repository must also record its starting debt, or the gate opens red.
   sh(repo, 'node', [join(import.meta.dirname, 'checkup.mjs'), '--here', '--baseline']);
 }
 

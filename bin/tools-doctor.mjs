@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-// Compare the workstation toolchain to policy/tools.json - the one pin source
-// checkup.yml reads. Diagnosis only: no installs, no network, no edits.
-//
-//   node bin/tools-doctor.mjs [--strict] [--json]
-//
-// Default exit is 0 even with drift: a workstation may deliberately lag.
-// --strict turns any SKEW or MISSING into exit 1; --json emits a machine-readable
-// report. A `minimums` map in the policy flags a tool that runs but is too old
-// to trust: below-minimum is SKEW even when the tool matches its pin.
-// TOOLS_DOCTOR_POLICY / TOOLS_DOCTOR_NPM_BIN override the two paths so the test
-// can point this script at a fixture without copying it.
 
 import { readFileSync } from 'node:fs';
 import { join, dirname, delimiter } from 'node:path';
@@ -36,16 +25,12 @@ const PARSERS = {
 };
 const DEFAULT_PARSER = /v?(\d+(?:\.\d+)*)/;
 
-// Node is pinned by major (policy says "22"), everything else by full version.
 function matches(local, pinned) {
   const parts = pinned.split('.');
   if (parts.length === 1) return local.split('.')[0] === parts[0];
   return local === pinned;
 }
 
-// Split a numeric version into integer segments. Any non-integer segment (a
-// prerelease tag, a range, ...) means we cannot order two versions confidently,
-// so return null and let the caller fall back to the pin comparison alone.
 function segments(value) {
   const nums = [];
   for (const part of String(value).split('.')) {
@@ -55,8 +40,6 @@ function segments(value) {
   return nums;
 }
 
-// -1 / 0 / 1, or null when either side is not confidently orderable. Missing
-// segments count as zero, so "20" and "20.0.0" compare equal.
 function compareVersions(a, b) {
   const left = segments(a);
   const right = segments(b);
@@ -103,15 +86,9 @@ function measure(name, pinnedValue, binDir, minimums) {
     result.state = 'MISSING';
     return result;
   }
-  // Only a confident ordering counts as below-minimum. On an unorderable
-  // version the tool stays ok/SKEW on the pin comparison alone.
   const belowMinimum = minimum !== null && compareVersions(local, minimum) === -1;
   result.state = belowMinimum || !matches(local, pinned) ? 'SKEW' : 'ok';
   if (result.state === 'SKEW') result.reason = belowMinimum ? 'below minimum' : 'differs from pin';
-  // A non-orderable value in the policy is a config typo, not a real-world
-  // prerelease: say so even though the floor cannot be applied. Only the
-  // minimum is checked here, so an unorderable local/pinned version keeps the
-  // old silent fallback.
   if (hasMinimum && segments(minimum) === null) {
     result.reason = result.reason ? result.reason + ', minimum not orderable' : 'minimum not orderable';
   }
